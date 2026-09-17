@@ -1,5 +1,8 @@
 """
 Generates predictions for UnivBQR, Raw Model, Climatology and Observations.
+
+Update March 6, 2026: implemented grid-cell wise processing and file writing. 
+Loop over quantiles was removed again. Version 3.0.1.
 """
 
 # maths and data analysis
@@ -14,7 +17,7 @@ from cmdstanpy import CmdStanModel
 
 # technical packages: time handling, file tree handling
 import time
-from tqdm.auto import tqdm
+from tqdm import tqdm
 import os
 from pathlib import Path
 from copy import deepcopy
@@ -22,11 +25,11 @@ from joblib import Parallel, delayed
 import logging
 import io
 import contextlib
-from pathlib import Path
 
 # functions
-from UnivBQR_utils import shift_lon, prepare_cv, prepare_pred_matrix, calc_anomalies, prepare_fit_data, predict_model, quantile_score, predict_clim_quantile, read_data, init_output_ds, write_output, prepare_gridcell_data, fit_cv_iteration
-from SBQR_utils import shift_lon, get_absolute_time
+from file_handling import read_data, init_output_ds, write_output, create_parameter_file, write_parameter_set
+from data_preprocessing import prepare_gridcell_data, prepare_cv, calc_anomalies
+from UnivBQR_batch_processing import fit_cv_iteration
 
 # deactivate Stan logging in console
 logging.getLogger("cmdstanpy").setLevel(logging.ERROR)
@@ -36,8 +39,8 @@ logging.getLogger("cmdstanpy").setLevel(logging.ERROR)
 #####################
 
 new_experiment = False # whether to start a new experiment or continue a past one
-create_obsfile = True # whether you want to create a new observation file
-cell_min = 350
+create_obsfile = False # whether you want to create a new observation file
+cell_min = 100
 cell_max = 660
 
 ##############################
@@ -46,7 +49,8 @@ cell_max = 660
 
 Experiment = "europe"
 fit_monthly = True
-q_level = 0.99
+q_level = 0.5
+trend_model = False
 
 variable = "tasmax"
 mon = 7 #"all" # integer. it is possible to use annual means by selecting "all" and time_step="year"
@@ -67,10 +71,10 @@ else:
 # model-related configurations
 ###############################
 
-mod_name = "UnivBQR"
+mod_name = "UnivBQR_no_trend" # also use to distinguish file names
 
 # file path to model code
-mod_path = "models/UnivBQR.stan"
+mod_path = "Stan_models/QR_recal_mod_scale_offset.stan"
 
 # define predictors for quantile model
 pred_i = (True, False)   # boolean indexer whether to use 0: ensemble mean, 1: ensemble quantile
@@ -79,6 +83,8 @@ drift_flag = (True, True) # whether to use multiply mean with the lead-year-star
 # polynomial degree
 pol_degr = 3
 trend_degr = 1
+if trend_model==False:
+    trend_degr=0
 
 # prediction type
 pred_method = "posterior mean offset"
@@ -97,8 +103,8 @@ ncores = 6 # number of cores for parallel processing
 
 # overrides default values
 num_chains = 1
-num_samples = 250
-num_warmup = 150
+num_samples = 150
+num_warmup = 100
 save_warmup = False
 
 # build stan model
@@ -112,8 +118,8 @@ if variable=="tasmax":
     monstr = ["january", "february", "march", "april", "may", "june", 
              "july", "august", "september", "october", "november", "december"][mon-1]
 
-    observation_file = f"data/{variable}_day_reanalysis_era5_19600101-20201231_{monstr}_regridded_t63.nc"
-    prediction_file = f"data/{variable}_day_MPI-ESM-2-LR_dcppA-hindcast_sy_1961-2010_ly_1-10_{monstr}_{Experiment}.nc"
+    observation_file = f"../{variable}_day_reanalysis_era5_19600101-20201231_{monstr}_regridded_t63.nc"
+    prediction_file = f"../{variable}_day_MPI-ESM-2-LR_dcppA-hindcast_sy_1961-2010_ly_1-10_{monstr}_{Experiment}.nc"
 
 
 # parse model parameter configuration
@@ -128,6 +134,8 @@ for i in range(len(pred_i)):
             ncoef += 1
     else:
         pass
+
+print(f"Fitting {mod_name} with {ncoef} coefficients...")
 
 ########################
 # read observation data
@@ -236,13 +244,7 @@ for i in range(nstart):
     )[0] is not None:
         cv_iter_valid.append(i)
 
-#########################
-# read stan model code
-#########################
-
-file = mod_path
-with open(file) as f:
-    stan_code = f.read()
+cv_start_years = init[cv_iter_valid]
 
 #############################################
 # Collect final configurations
@@ -256,12 +258,14 @@ model_config["mod_name"] = mod_name # model name
 model_config["nlead"] = nlead # number of lead times (default is 10)
 model_config["pol_degr"] = pol_degr # maximal polynomial degree of tau-dependeny
 model_config["trend_degr"] = trend_degr # maximal polynomial degree of t-dependency
+model_config["trend_model"] = trend_model
 model_config["ncoef_per_pred"] = ncoef_per_pred # number of coefficients per predictor variable
 model_config["pred_i"] = pred_i # tuple, boolean, whether to use: ensemble mean, ensemble quantile
 model_config["drift_flag"] = drift_flag # tuple boolean, whether to construct the predictor coefficient with lead and start time dependency or not
 model_config["ncoef"] = ncoef
 model_config["standardize"] = False
 model_config["q_level"] = q_level
+model_config["par_names"] = [f"beta[{i+1}]" for i in range(ncoef)] + ["sigma","y_corr"]
 
 # construct configuration for cross-validation
 cv_config["method"] = cv_method
@@ -283,18 +287,19 @@ fit_config["variable"] = variable
 fit_config["ncores"] = ncores # number of cores for multicore processing
 fit_config["anom_flag"] = anom_flag
 fit_config["standardize"] = standardize
-fit_config["model_code"] = stan_code
-fit_config["fit_dir"] = path("results/UnivBQR/")
+fit_config["fit_dir"] = Path(f"Predictions/")
+fit_config["param_dir"] = Path(f"Model_fits")
+fit_config["param_file"] = fit_config["param_dir"]/f"{mod_name}_q{100*q_level:.0f}_estimated_parameters.nc"
 fit_config["prediction_method"] = pred_method
 fit_config["save_fits"] = False
 fit_config["q_level"] = q_level
 fit_config["fit_monthly"] = fit_monthly
-output_dir = fit_config["fit_dir"]
 
 # file naming configuration
 file_config = {}
 file_config["mod_name"] = mod_name
-file_config["output_dir"] = output_dir
+file_config["output_dir"] = fit_config["fit_dir"]
+file_config["param_dir"] = fit_config["param_dir"]
 file_config["cv_method"] = cv_method
 file_config["file_tag"] = file_tag
 file_config["variable"] = variable
@@ -307,9 +312,10 @@ file_config["q_level"] = q_level
 # create datasets
 if new_experiment==True:
     init_output_ds(ds_pred, ds_obs, cv_iter_valid, variable, q_level, file_config)
+    create_parameter_file(fit_config["param_file"], ds_pred, cv_start_years, n_parameters=len(model_config["par_names"]))
 
 # adjust fit and model configurations to quantile
-for icell in tqdm(range(cell_min,cell_max), desc="Processing", unit="CV-iterations"):
+for icell in tqdm(range(cell_min,cell_max)):
 
     # select grid cell data
     fit_config["icell"] = icell
@@ -352,6 +358,9 @@ for icell in tqdm(range(cell_min,cell_max), desc="Processing", unit="CV-iteratio
     ########################
     # write output to files
     ########################
+    
+    for i in range(len(cv_iter_valid)):
+        write_parameter_set(fit_config["param_file"], ilat, ilon, i, CV_folds[i]["param_fit"])
 
     output_gc = {
         "fc_cal": preds_cal,
