@@ -294,3 +294,9 @@ Desktop.ini
 # JetBrains
 .idea/
 *.iml
+
+# ============================================================
+# Potentially large files, I do not want to track
+# ============================================================
+
+data/
