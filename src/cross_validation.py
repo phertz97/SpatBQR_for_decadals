@@ -228,7 +228,7 @@ def prepare_cv(data: pd.DataFrame, iter: int, method: str, **kwargs) -> (pd.Data
 
 def get_valid_cv_iterations(start_year, obs_year, **kwargs):
     
-    cv_method = kwargs.get("cv_method")
+    cv_method = kwargs.get("method")
     block_length = kwargs.get("block_length")
     training_period = kwargs.get("training_period")
     nstart = len(np.unique(np.asarray(start_year)))

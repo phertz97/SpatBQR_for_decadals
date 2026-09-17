@@ -4,8 +4,8 @@ This version uses cmdstanpy instead of pystan (2.0.0) and implements a gridcell-
 '''
 
 __all__ = [
-    "prepare_gridcell_data",
-    "prepare_cv",
+    "prepare_pred_matrix",
+    "prepare_fit_data",
     "fit_cv_iteration",
     "quantile_score",
     "run_refs",
@@ -25,9 +25,6 @@ import netCDF4 as nc
 import cmdstanpy
 
 # technical packages: time handling, file tree handling
-import time
-#from tqdm import tqdm
-#import shutil
 import os
 from pathlib import Path
 from copy import deepcopy
@@ -36,13 +33,117 @@ import io
 import contextlib
 import json
 
-from utils import get_absolute_time, shift_lon
-from file_handling import write_parameter_set
-from data_preprocessing import prepare_gridcell_data, prepare_cv, prepare_pred_matrix, calc_anomalies, prepare_fit_data
+from src.SBQR_utils import get_absolute_time, shift_lon
+from src.file_handling import write_parameter_set, prepare_gridcell_data
+from src.cross_validation import prepare_cv
 
-#################################
+# -----------------------------------------------------------------------------
+# Functions forta Preprocessing
+# -----------------------------------------------------------------------------
+    
+# function for calculating anomalies
+def calc_anomalies(x_train, x_veri, **kwargs):
+    
+    # get data
+    df_train = deepcopy(x_train)
+    df_veri = deepcopy(x_veri)
+
+    # calculate means
+    mu_X = df_train["ens_mean"].values.mean()
+    mu_y = df_train["y"].values.mean()
+    
+    # shift values around eman
+    df_train[["ens_mean","raw_quantile"]] = df_train[["ens_mean","raw_quantile"]] - mu_X
+    df_train["y"] = df_train["y"] - mu_y
+    df_veri[["ens_mean","raw_quantile"]] = df_veri[["ens_mean","raw_quantile"]] - mu_X
+    df_veri["y"] = df_veri["y"] - mu_y
+    
+    # output    
+    return({"df_train":df_train, "df_veri":df_veri})
+
+def prepare_pred_matrix(data, **kwargs):
+
+    # get kwargs
+    pol_degr = kwargs.get("pol_degr")
+    ncoef_per_pred = kwargs.get("ncoef_per_pred")
+    incl_mean = kwargs.get("incl_mean")
+    trend_model = kwargs.get("trend_model")
+
+    # read lead time polynomials
+    pols = pd.read_csv("src/lead_time_polynomials.csv").values[:,:pol_degr]
+    ly_idx = (data["lead_year"].values - 1).astype("int32")
+    pols_long = pols[ly_idx,:]
+
+    # start matrix construction
+    
+    # intercept
+    if trend_model==True:
+        Xmat_i = np.column_stack((np.repeat(1,data.shape[0]),
+                              data["t"]))
+        for pol in range(pol_degr):
+            Xmat_i = np.column_stack((
+                Xmat_i,
+                pols_long[:,pol],
+                data["t"]*pols_long[:,pol]
+            ))
+    else:
+        Xmat_i = np.repeat(1,data.shape[0])
+        for pol in range(pol_degr):
+            Xmat_i = np.column_stack((
+                Xmat_i, 
+                pols_long[:,pol]
+            ))
+        
+
+    Xmat = Xmat_i.copy()
+    
+    # ensemble mean part
+    if incl_mean==True:
+        mean_mat = Xmat_i*np.tile(data["ens_mean"].values,(ncoef_per_pred,1)).T
+        Xmat = np.column_stack((Xmat, mean_mat))
+
+    return(Xmat)
+
+def prepare_fit_data(data, **kwargs):
+    '''
+    Returns a dictionary containing the following:
+    
+    N: int, number of data points
+    K: int, number of coefficients
+    X: numpy.ndarray, predictor matrix X[N, K]
+    y: numpy.ndarray, observations for training y[N]
+    tau: float64, quantile to calibrate
+
+    This function needs to be called for both training and verification data separately.
+    '''
+
+    ncoef = kwargs.get("ncoef")
+  
+    # construct data frame
+    N = data.shape[0]
+    K = ncoef
+    
+    # construct predictor matrix from data
+    Xmat = prepare_pred_matrix(data,**kwargs)
+    if Xmat.shape!=(N,K):
+        print(Xmat.shape)
+        raise Exception("Something went wrong, ncoef and column number in predictor matrix differ.")
+    
+    # prepare observations
+    y = data["y"].values
+    
+    ret = {"N":N, "K":K, "X":Xmat.tolist(), "y":y.tolist(), "tau":kwargs.get("q_level")}
+    
+    # Catch missing quantile
+    if "q_level" not in kwargs:
+        raise Exception("q_level has to be set.")
+    
+    
+    return(ret)
+
+# -----------------------------------------------------------------------------
 # Functions for model fitting
-#################################
+# -----------------------------------------------------------------------------
 
 # pass model code and data to Stan, built model and sample with configuration
 def fit_model(model,data,verbose=False,**kwargs):
@@ -102,63 +203,30 @@ def fit_model(model,data,verbose=False,**kwargs):
     
     return fit.draws_pd()
 
-#################################
+# -----------------------------------------------------------------------------
 # Functions for prediction
-#################################
+# -----------------------------------------------------------------------------
 
 def predict_model(fit, # pd.DataFrame, containing only the posterior samples in order, regression coefficients named "beta.{index}", scale named "sigma"
                   new_data, # np.ndarray, each column for 1 covariate #
-                  method = "posterior mean", **kwargs):
-
-    # make sure, fit is an array
-    #if not isinstance(fit, np.ndarray):
-        #fit = fit.values
+                  **kwargs):
     
-    # use posterior predictvie mean
-    if method == "posterior mean":
-        # predictive samples
-        posterior_samples = np.zeros((fit.shape[0],new_data.shape[0]))
-        
-        for k in range(fit.shape[0]):
-            posterior_samples[k,:] = (fit.filter(like="beta").loc[k,:].values * new_data).sum(axis=1)
-        
-        predictions = posterior_samples.mean(axis=0)
+    # use posterior predictive samples with offset
+    posterior_samples = np.zeros((fit.shape[0],new_data.shape[0]))   
+    for k in range(fit.shape[0]):
+        posterior_samples[k,:] = (fit.filter(like="beta").loc[k,:].values * new_data).sum(axis=1) + fit.y_corr.loc[k]
 
-    elif method == "posterior mean offset":
-        
-        # predictive samples
-        posterior_samples = np.zeros((fit.shape[0],new_data.shape[0]))
-        
-        for k in range(fit.shape[0]):
-            posterior_samples[k,:] = (fit.filter(like="beta").loc[k,:].values * new_data).sum(axis=1) + fit.y_corr.loc[k]
-        
-        predictions = posterior_samples.mean(axis=0)
-        
-    elif method == "posterior sampling":
-        # predictive samples
-        posterior_samples = np.zeros((fit.shape[0],new_data.shape[0]))
-        
-        q_level = kwargs.get("q_level")
-        if q_level is None:
-            raise ValueError("Parameter q_level has to be set for method 'posterior sampling'.")
-        
-        for k in range(fit.shape[0]):
-            mu = (fit.filter(like="beta").loc[k,:].values * new_data).sum(axis=1)
-            posterior_samples[k,:] = scp.stats.laplace_asymmetric.rvs(kappa=(1-q_level)/q_level, loc= mu, scale = 1/fit.sigma.loc[k])
-        
-        predictions = posterior_samples.mean(axis=0)#np.quantile(posterior_samples,q_level,axis=0) 
-    
-    else:
-        raise ValueError(f"Unknown method: {method}.")
+    # apply mean
+    predictions = posterior_samples.mean(axis=0)
 
     return(predictions)
 
 def predict_clim_quantile(obs, n, tau):
     return(np.repeat(np.quantile(obs,tau), n))
 
-#################################
+# -----------------------------------------------------------------------------
 # Functions for data verification
-#################################
+# -----------------------------------------------------------------------------
 
 def quantile_score(y,x,tau):
     """
@@ -181,9 +249,9 @@ def quantile_score(y,x,tau):
     
     return(loss)
 
-#################################
-# Main execution function
-#################################
+# -----------------------------------------------------------------------------
+# Main execution function for looping
+# -----------------------------------------------------------------------------
 
 def fit_cv_iteration(cv_idx,
               model,
@@ -214,12 +282,8 @@ def fit_cv_iteration(cv_idx,
     #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~    
     # calculate anomalies
     if fit_config["anom_flag"]==True:
-        df = calc_anomalies(data_train,data_veri, fit_config["standardize"])
+        df = calc_anomalies(data_train, data_veri)
         data_train, data_veri = df["df_train"], df["df_veri"]
-
-        if fit_config["standardize"]==True:
-            model_config["sd_X"] = df["sd_X"]
-            model_config["sd_y"] = df["sd_y"]
 
     #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     # prepare data for model fit
@@ -239,30 +303,10 @@ def fit_cv_iteration(cv_idx,
 
     # predict
     q_level = fit_config.get("q_level")
-    
-    if cv_idx==100:
-        save_fits = True
-
-    else:
-        save_fits = False
-
-    if save_fits==True:
-        output_dir = fit_config.get("fit_dir")
-
-        mod_name = model_config.get("mod_name")
-        output_dir = f"{output_dir}{mod_name}/model_fits/"
-        icell = fit_config.get("icell")
-        cv_method = cv_config.get("method")
-        file_path = os.path.join(output_dir ,f"{mod_name}_{q_level:.2f}_CV_fit_{cv_idx}_{cv_method}_cell_{icell}.csv")
-
-        # check existence of output-directoy
-        if not os.path.exists(output_dir):
-            os.makedirs(output_dir)
-        fit.to_csv(file_path, index=False)
 
     #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     # predict model
-    preds_model = predict_model(fit, new_data=np.array(fit_data_veri["X"]), method=fit_config.get("prediction_method") ,q_level=q_level)
+    preds_model = predict_model(fit, new_data=np.array(fit_data_veri["X"]), q_level=q_level)
 
     #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     # predict climatology
@@ -291,19 +335,11 @@ def fit_cv_iteration(cv_idx,
 
     #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     # select raw predictions
-    preds_raw = data_veri["fg"].values
+    preds_raw = data_veri["raw_quantile"].values
 
     #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     # get verifying observations
     obs_veri = fit_data_veri["y"]
-
-    
-    # rescale predictions
-    if fit_config["standardize"]==True:
-        preds_model *= model_config["sd_y"] # I do *not* need predictor sd, but observation sd for rescaling
-        preds_clim *= model_config["sd_y"]
-        preds_raw *= model_config["sd_y"]
-        obs_veri *= model_config["sd_y"]
     
     # calculate quantile score
     qs_fold_model = quantile_score(fit_data_veri["y"], preds_model, tau=fit_config["q_level"])

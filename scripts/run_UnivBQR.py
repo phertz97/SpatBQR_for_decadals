@@ -16,20 +16,21 @@ import cmdstanpy
 from cmdstanpy import CmdStanModel
 
 # technical packages: time handling, file tree handling
-import time
+#import time
 from tqdm import tqdm
 import os
+import shutil
 from pathlib import Path
-from copy import deepcopy
+#from copy import deepcopy
 from joblib import Parallel, delayed
 import logging
-import io
-import contextlib
+#import io
+#import contextlib
 
 # functions
-from file_handling import read_data, init_output_ds, write_output, create_parameter_file, write_parameter_set
-from data_preprocessing import prepare_gridcell_data, prepare_cv, calc_anomalies
-from UnivBQR_batch_processing import fit_cv_iteration
+from src.file_handling import read_data, init_output_ds, write_output, create_parameter_file, write_parameter_set, prepare_gridcell_data
+from src.cross_validation import prepare_cv, get_valid_cv_iterations
+from src.UnivBQR_processing import calc_anomalies, fit_cv_iteration
 
 # deactivate Stan logging in console
 logging.getLogger("cmdstanpy").setLevel(logging.ERROR)
@@ -38,56 +39,45 @@ logging.getLogger("cmdstanpy").setLevel(logging.ERROR)
 # Meta-configuraions
 #####################
 
-new_experiment = False # whether to start a new experiment or continue a past one
-create_obsfile = False # whether you want to create a new observation file
-cell_min = 100
-cell_max = 660
+new_experiment = True # whether to start a new experiment or continue a past one
+create_obsfile = True # whether you want to create a new observation file
+cell_min = 0
+cell_max = 10
 
 ##############################
 # data-related configurations
 ##############################
 
-Experiment = "europe"
 fit_monthly = True
 q_level = 0.5
 trend_model = False
+incl_mean = True
 
 variable = "tasmax"
-mon = 7 #"all" # integer. it is possible to use annual means by selecting "all" and time_step="year"
 train_period = "1961:1990" # period is only used for training
 
 # anomalies
 anom_flag = True
-standardize = False
 
 # fit monthly or daily quantiles
 nday_per_month = 31
-if fit_monthly==True:
-    file_tag = "_monthly"
-else:
-    file_tag = ""
+fit_monthly = True
+file_tag = "_monthly"
 
 ###############################
 # model-related configurations
 ###############################
 
-mod_name = "UnivBQR_no_trend" # also use to distinguish file names
+mod_name = "UnivBQR" # also use to distinguish file names
 
 # file path to model code
-mod_path = "Stan_models/QR_recal_mod_scale_offset.stan"
-
-# define predictors for quantile model
-pred_i = (True, False)   # boolean indexer whether to use 0: ensemble mean, 1: ensemble quantile
-drift_flag = (True, True) # whether to use multiply mean with the lead-year-start-year polynomials
+mod_path = "models/UnivBQR.stan"
 
 # polynomial degree
 pol_degr = 3
-trend_degr = 1
+trend_degr = 0
 if trend_model==False:
     trend_degr=0
-
-# prediction type
-pred_method = "posterior mean offset"
 
 #########################################
 # Cross-validation related configuration
@@ -114,34 +104,19 @@ UBQR = CmdStanModel(stan_file=mod_path)
 # parse configurations
 #######################
 
-if variable=="tasmax":
-    monstr = ["january", "february", "march", "april", "may", "june", 
-             "july", "august", "september", "october", "november", "december"][mon-1]
-
-    observation_file = f"../{variable}_day_reanalysis_era5_19600101-20201231_{monstr}_regridded_t63.nc"
-    prediction_file = f"../{variable}_day_MPI-ESM-2-LR_dcppA-hindcast_sy_1961-2010_ly_1-10_{monstr}_{Experiment}.nc"
-
+observation_file = f"data/tasmax_day_reanalysis_era5_19600101-20201231_july_regridded_t63.nc"
+prediction_file = f"data/tasmax_day_MPI-ESM1-2-LR_dcppA-hindcast_sy_1961-2010_ly_1-10_july_europe.nc"
 
 # parse model parameter configuration
 ncoef_per_pred = (pol_degr+1)*(trend_degr + 1)
-n_pred = np.sum(pred_i)
-ncoef = ncoef_per_pred
-for i in range(len(pred_i)):
-    if pred_i[i]:
-        if drift_flag[i]:
-            ncoef += ncoef_per_pred
-        else:
-            ncoef += 1
-    else:
-        pass
-
+ncoef = ncoef_per_pred * (1 + incl_mean)
 print(f"Fitting {mod_name} with {ncoef} coefficients...")
 
 ########################
 # read observation data
 ########################
 
-ds_pred, ds_obs = read_data(prediction_file,observation_file)
+ds_pred, ds_obs = read_data(prediction_file, observation_file)
 
 # Parse grid information
 lon = ds_pred.lon.values.copy()
@@ -231,46 +206,32 @@ ndata_per_cell = len(init_long)
 lead_year = ds_pred.lead_year.isel(ensemble=0).values.flatten() +1
 obs_year = init_long + lead_year
 
-# find valid time CV-folds
-df_cv = pd.DataFrame({"start_year": init_long, "obs_year":obs_year})
-cv_iter_valid = []
-for i in range(nstart):
-    if prepare_cv(
-        df_cv,
-        iter=i,
-        training_period=train_period, 
-        block_length=cv_bl,
-        method = cv_method
-    )[0] is not None:
-        cv_iter_valid.append(i)
+# construct configuration for cross-validation
+cv_config = {}
+cv_config["method"] = cv_method
+cv_config["block_length"] = cv_bl
+cv_config["training_period"] = "1961:1990"
 
-cv_start_years = init[cv_iter_valid]
+# find valid time CV-folds
+cv_start_years = get_valid_cv_iterations(init_long, obs_year, **cv_config)
 
 #############################################
 # Collect final configurations
 #############################################
 
 # collect configurations in a dictionary
-cv_config, model_config, stan_config = {},{},{}
+model_config, stan_config = {},{}
 
 # construct model configuration
 model_config["mod_name"] = mod_name # model name
 model_config["nlead"] = nlead # number of lead times (default is 10)
 model_config["pol_degr"] = pol_degr # maximal polynomial degree of tau-dependeny
-model_config["trend_degr"] = trend_degr # maximal polynomial degree of t-dependency
 model_config["trend_model"] = trend_model
 model_config["ncoef_per_pred"] = ncoef_per_pred # number of coefficients per predictor variable
-model_config["pred_i"] = pred_i # tuple, boolean, whether to use: ensemble mean, ensemble quantile
-model_config["drift_flag"] = drift_flag # tuple boolean, whether to construct the predictor coefficient with lead and start time dependency or not
+model_config["incl_mean"] = incl_mean
 model_config["ncoef"] = ncoef
-model_config["standardize"] = False
 model_config["q_level"] = q_level
 model_config["par_names"] = [f"beta[{i+1}]" for i in range(ncoef)] + ["sigma","y_corr"]
-
-# construct configuration for cross-validation
-cv_config["method"] = cv_method
-cv_config["block_length"] = cv_bl
-cv_config["training_period"] = "1961:1990"
 
 # construct configuration for Stan fit (Stan-code and data are passed separately)
 stan_config["num_chains"] = num_chains
@@ -282,23 +243,18 @@ stan_config["save_warmup"] = save_warmup
 fit_config = {} # basic lookup dictionary for stuff
 fit_config["nstart"] = nstart # number of processed start years
 fit_config["nlead"] = nlead # number of processed lead times
-fit_config["nens"] = nens
 fit_config["variable"] = variable
-fit_config["ncores"] = ncores # number of cores for multicore processing
 fit_config["anom_flag"] = anom_flag
-fit_config["standardize"] = standardize
-fit_config["fit_dir"] = Path(f"Predictions/")
-fit_config["param_dir"] = Path(f"Model_fits")
+fit_config["fit_dir"] = Path(f"results/{mod_name}/q{100*q_level:.0f}/predictions/")
+fit_config["param_dir"] = Path(f"results/{mod_name}/q{100*q_level:.0f}/model_fits")
 fit_config["param_file"] = fit_config["param_dir"]/f"{mod_name}_q{100*q_level:.0f}_estimated_parameters.nc"
-fit_config["prediction_method"] = pred_method
-fit_config["save_fits"] = False
 fit_config["q_level"] = q_level
 fit_config["fit_monthly"] = fit_monthly
 
 # file naming configuration
 file_config = {}
 file_config["mod_name"] = mod_name
-file_config["output_dir"] = fit_config["fit_dir"]
+file_config["output_dir"] = Path("results/")#fit_config["fit_dir"]
 file_config["param_dir"] = fit_config["param_dir"]
 file_config["cv_method"] = cv_method
 file_config["file_tag"] = file_tag
@@ -309,9 +265,12 @@ file_config["q_level"] = q_level
 # loop over grid cells
 ########################
 
+fit_config["fit_dir"].mkdir(parents=True, exist_ok=True)
+fit_config["param_dir"].mkdir(parents=True, exist_ok=True)
+
 # create datasets
 if new_experiment==True:
-    init_output_ds(ds_pred, ds_obs, cv_iter_valid, variable, q_level, file_config)
+    init_output_ds(ds_pred, ds_obs, cv_start_years, variable, q_level, file_config)
     create_parameter_file(fit_config["param_file"], ds_pred, cv_start_years, n_parameters=len(model_config["par_names"]))
 
 # adjust fit and model configurations to quantile
@@ -327,7 +286,8 @@ for icell in tqdm(range(cell_min,cell_max)):
     # Calculate cross-validation
     ##########################
 
-    ncores = 14
+    ncores = 6
+    os.makedirs("tmp",exist_ok=True)
     
     # multicore processing of reference models
     CV_folds = Parallel(n_jobs=ncores)(
@@ -340,16 +300,18 @@ for icell in tqdm(range(cell_min,cell_max)):
             model_config=model_config,
             stan_config=stan_config
             )
-        for i in cv_iter_valid
+        for i in cv_start_years
     )
 
+    shutil.rmtree("tmp")
+
     # store all score values
-    preds_cal = np.zeros((len(cv_iter_valid), decadal_len))
-    preds_clim = np.zeros((len(cv_iter_valid),decadal_len))
-    preds_raw = np.zeros((len(cv_iter_valid),decadal_len)) 
-    obs_veri = np.zeros((len(cv_iter_valid),decadal_len))
+    preds_cal = np.zeros((len(cv_start_years), decadal_len))
+    preds_clim = np.zeros((len(cv_start_years), decadal_len))
+    preds_raw = np.zeros((len(cv_start_years), decadal_len)) 
+    obs_veri = np.zeros((len(cv_start_years), decadal_len))
     
-    for i in range(len(cv_iter_valid)):
+    for i in range(len(cv_start_years)):
         preds_cal[i,:] = CV_folds[i]["fc_cal"]
         preds_clim[i,:] = CV_folds[i]["fc_clim"]
         preds_raw[i,:] = CV_folds[i]["fc_raw"]
@@ -359,7 +321,7 @@ for icell in tqdm(range(cell_min,cell_max)):
     # write output to files
     ########################
     
-    for i in range(len(cv_iter_valid)):
+    for i in range(len(cv_start_years)):
         write_parameter_set(fit_config["param_file"], ilat, ilon, i, CV_folds[i]["param_fit"])
 
     output_gc = {
@@ -369,3 +331,6 @@ for icell in tqdm(range(cell_min,cell_max)):
         "obs":obs_veri
     }
     write_output(output_gc, write_obs=create_obsfile, ilon= ilon,ilat= ilat, file_config=file_config)
+
+
+                
