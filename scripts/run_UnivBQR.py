@@ -332,5 +332,5 @@ for icell in tqdm(range(cell_min,cell_max)):
     }
     write_output(output_gc, write_obs=create_obsfile, ilon= ilon,ilat= ilat, file_config=file_config)
 
-
-                
+# remove compiled stan model
+os.remove("models/UnivBQR")                
