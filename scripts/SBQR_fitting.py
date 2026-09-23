@@ -42,16 +42,17 @@ nest_asyncio.apply()
 os.environ["STAN_NUM_THREADS"] = "4" # What does this do?
 
 # specific functions
-from data_processing import read_data, crop_ds, prepare_gridcell_data
-from SBQR_utils import smooth_field
-from SBQR_functions import prepare_pred_matrix, set_priors
-from cross_validation import prepare_cv, get_valid_cv_iterations
+from src.file_handling import read_data, crop_ds, prepare_gridcell_data
+from src.SBQR_utils import smooth_field
+from src.SBQR_functions import prepare_pred_matrix, set_priors
+from src.cross_validation import prepare_cv, get_valid_cv_iterations
 
 #------------------------------------------------------------------------------
 # Experiment run configurations
 #------------------------------------------------------------------------------
 
 model_name = "SpatBQR"
+variable = "tasmax"
 q_level = 0.75
 subset = 0 # select from 0-5
 cv_method = "ferro" # chose from 'ferro', 'oos', 'bayes'
@@ -87,7 +88,6 @@ ncell_train = 110
 # Fixed model parameters
 ly_pol_degree = 3
 ncoef_per_pred = 4
-variable = "tasmax"
 model_config = {
     "ly_pol_degree": ly_pol_degree,
     "ncoef_per_pred": 4,
@@ -106,7 +106,7 @@ else:
 
 cv_config = {
     "training_period":train_period,
-    "cv_method":cv_method,
+    "method":cv_method,
     "block_length": cv_bl
 }
 
@@ -215,7 +215,7 @@ lead_year = ds_pred.lead_year.isel(ensemble=0).values.flatten() +1
 obs_year = init_long + lead_year
 
 # find calid time CV-folds
-cv_iter_valid = get_valid_cv_iterations(init_long, obs_year, **cv_config)
+cv_start_years = get_valid_cv_iterations(init_long, obs_year, **cv_config)
 
 # -----------------------------------------------------------------------------
 # Select spatial subset
@@ -270,7 +270,7 @@ ndata = df_train.shape[0]
 # Perform cross-validation in time
 # -----------------------------------------------------------------------------
 
-for time_cv_idx in cv_iter_valid[start_idx:end_idx]:
+for time_cv_idx in cv_start_years[start_idx:end_idx]:
 
     # -------------------------------------------------------------------------
     # Select and preprocess data for CV-fold

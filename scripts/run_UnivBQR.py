@@ -35,18 +35,18 @@ from src.UnivBQR_processing import calc_anomalies, fit_cv_iteration
 # deactivate Stan logging in console
 logging.getLogger("cmdstanpy").setLevel(logging.ERROR)
 
-#####################
-# Meta-configuraions
-#####################
+# -----------------------------------------------------------------------------
+# Meta-configurations
+# -----------------------------------------------------------------------------
 
 new_experiment = True # whether to start a new experiment or continue a past one
 create_obsfile = True # whether you want to create a new observation file
 cell_min = 0
 cell_max = 10
 
-##############################
+# -----------------------------------------------------------------------------
 # data-related configurations
-##############################
+# -----------------------------------------------------------------------------
 
 fit_monthly = True
 q_level = 0.5
@@ -64,9 +64,9 @@ nday_per_month = 31
 fit_monthly = True
 file_tag = "_monthly"
 
-###############################
+# -----------------------------------------------------------------------------
 # model-related configurations
-###############################
+# -----------------------------------------------------------------------------
 
 mod_name = "UnivBQR" # also use to distinguish file names
 
@@ -79,17 +79,17 @@ trend_degr = 0
 if trend_model==False:
     trend_degr=0
 
-#########################################
+# -----------------------------------------------------------------------------
 # Cross-validation related configuration
-#########################################
+# -----------------------------------------------------------------------------
 
 cv_method = "ferro" # "oos" or "petal"
 cv_bl = 10 # blocklength
 ncores = 6 # number of cores for parallel processing
 
-#############################
+# -----------------------------------------------------------------------------
 # Stan related configuration
-#############################
+# -----------------------------------------------------------------------------
 
 # overrides default values
 num_chains = 1
@@ -100,9 +100,9 @@ save_warmup = False
 # build stan model
 UBQR = CmdStanModel(stan_file=mod_path)
 
-#######################
+# -----------------------------------------------------------------------------
 # parse configurations
-#######################
+# -----------------------------------------------------------------------------
 
 observation_file = f"data/tasmax_day_reanalysis_era5_19600101-20201231_july_regridded_t63.nc"
 prediction_file = f"data/tasmax_day_MPI-ESM1-2-LR_dcppA-hindcast_sy_1961-2010_ly_1-10_july_europe.nc"
@@ -112,9 +112,9 @@ ncoef_per_pred = (pol_degr+1)*(trend_degr + 1)
 ncoef = ncoef_per_pred * (1 + incl_mean)
 print(f"Fitting {mod_name} with {ncoef} coefficients...")
 
-########################
+# -----------------------------------------------------------------------------
 # read observation data
-########################
+# -----------------------------------------------------------------------------
 
 ds_pred, ds_obs = read_data(prediction_file, observation_file)
 
@@ -137,9 +137,9 @@ lat_i_grid = idx_grid[0].flatten()
 # Cell index
 cell_idx = np.arange(ncell).reshape((nlon,nlat))
 
-#############################################
+# -----------------------------------------------------------------------------
 # Align prediction and observation time axes
-#############################################
+# -----------------------------------------------------------------------------
 
 pred_start_years = ds_pred.start_year.values
 obs_years = pd.to_datetime(ds_obs.time).year
@@ -187,9 +187,9 @@ vars_to_keep = [
 ds_obs = ds_obs[vars_to_keep]
 ds_obs = ds_obs.transpose("lon", "lat", "time")
     
-##############################
+# -----------------------------------------------------------------------------
 # collect fit meta parameters
-##############################
+# -----------------------------------------------------------------------------
 
 nstart = len(ds_pred.start_year.values)
 nlead = nlead
@@ -215,9 +215,9 @@ cv_config["training_period"] = "1961:1990"
 # find valid time CV-folds
 cv_start_years = get_valid_cv_iterations(init_long, obs_year, **cv_config)
 
-#############################################
+# -----------------------------------------------------------------------------
 # Collect final configurations
-#############################################
+# -----------------------------------------------------------------------------
 
 # collect configurations in a dictionary
 model_config, stan_config = {},{}

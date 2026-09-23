@@ -451,9 +451,9 @@ def init_output_ds(
     obs_dir.mkdir(parents=True, exist_ok=True)
 
     # filenames
-    filename_fc_cal = fit_dir/f"{mod_name}_{cv_method}_predictions_q{q_level:.2f}.nc"
-    filename_fc_raw = raw_dir/f"raw_{cv_method}_predictions_q{q_level:.2f}{file_tag}.nc"
-    filename_fc_clim = clim_dir/f"climatology_{cv_method}_predictions_q{q_level:.2f}{file_tag}.nc"
+    filename_fc_cal = fit_dir/f"{mod_name}_{cv_method}_predictions_q{q_level*100:.0f}.nc"
+    filename_fc_raw = raw_dir/f"raw_{cv_method}_predictions_q{q_level*100:.0f}{file_tag}.nc"
+    filename_fc_clim = clim_dir/f"climatology_{cv_method}_predictions_q{q_level*100:.0f}{file_tag}.nc"
     filename_obs = obs_dir/f"observations_{cv_method}{file_tag}.nc"
 
     # write files
@@ -503,9 +503,9 @@ def write_output(
     obs_dir = output_dir/"Obs"
     
     # filenames
-    filename_fc_cal = fit_dir/f"{mod_name}_{cv_method}_predictions_q{q_level:.2f}.nc"
-    filename_fc_raw = raw_dir/f"raw_{cv_method}_predictions_q{q_level:.2f}{file_tag}.nc"
-    filename_fc_clim = clim_dir/f"climatology_{cv_method}_predictions_q{q_level:.2f}{file_tag}.nc"
+    filename_fc_cal = fit_dir/f"{mod_name}_{cv_method}_predictions_q{q_level*100:.0f}.nc"
+    filename_fc_raw = raw_dir/f"raw_{cv_method}_predictions_q{q_level*100:.0f}{file_tag}.nc"
+    filename_fc_clim = clim_dir/f"climatology_{cv_method}_predictions_q{q_level*100:.0f}{file_tag}.nc"
     filename_obs = obs_dir/f"observations_{cv_method}{file_tag}.nc"
 
     # write calibrated forecast

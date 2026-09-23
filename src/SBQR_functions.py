@@ -15,7 +15,7 @@ __all__ = [
 
 import numpy as np
 import pandas as pd
-from Cross_validation_utils import prepare_cv
+from src.cross_validation import prepare_cv
 
 def prepare_pred_matrix(data: pd.DataFrame, **kwargs) -> np.array:
     '''
@@ -27,7 +27,7 @@ def prepare_pred_matrix(data: pd.DataFrame, **kwargs) -> np.array:
     incl_mean = kwargs.get("incl_mean")
 
     # read lead time polynomials
-    pols = pd.read_csv("lead_time_polynomials.csv").values[:,:pol_degr]
+    pols = pd.read_csv("src/lead_time_polynomials.csv").values[:,:pol_degr]
     ly_idx = (data["lead_year"].values - 1).astype("int32")
     pols_long = pols[ly_idx,:]
     
