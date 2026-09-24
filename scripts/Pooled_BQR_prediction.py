@@ -276,10 +276,10 @@ ds_out = create_nc(ds_pred, cv_start_years)
 q_pred_field = create_DataArray(variable, q_level, cv_start_years, ds_pred)
 varname = f"{variable}_q{str(int(q_level*100)).zfill(2)}" # q01 - q99
 
-for time_cv_idx in tqdm(range(len(cv_iter_valid))):
+for time_cv_idx in tqdm(cv_start_years):
     
     # Read fit data
-    fit_file = fit_dir/f"{model_name}_{exp_name}_fit_q{q_level*100:.0f}_tasmax_subset_{subset+1}_sy_{time_cv_idx}{file_tag}.csv"
+    fit_file = fit_dir/f"{model_name}_{exp_name}_fit_q{q_level*100:.0f}_tasmax_subset_{subset+1}_sy_{cv_start_years[time_cv_idx]}{file_tag}.csv"
     fit = pd.read_csv(fit_file).loc[num_warmup:].reset_index(drop=True)
     
     # predict CV-folds for training locations
@@ -302,7 +302,7 @@ for time_cv_idx in tqdm(range(len(cv_iter_valid))):
         ilat = lat_i_grid[ic]
     
         loc_preds = qpred.iloc[np.where(qpred.group==ic+1)[0]].RQ.values
-        q_pred_field[time_cv_idx,:,ilat,ilon] = loc_preds
+        q_pred_field[time_cv_idx - min_cv_start_years,:,ilat,ilon] = loc_preds
 
 # save predictions
 ds_out[varname] = q_pred_field

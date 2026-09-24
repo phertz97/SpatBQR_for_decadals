@@ -2,91 +2,107 @@
 Performs the prediction over all CV-iterations for SBQR, 
 for the quantile and subset as specified below.
 The file reads the result files from the full field interpolation process.
+
+Settings:
+- subset: spatial fold to use
+- cv_method
+- fit_monthly:
+- incl_mean
+- exp_name
+
+Further possible changes if desired:
+- stan_file
+- nfield
+- out_dir
+
+Sampler configurations:
+- num_chains
+- num_samples
+- num_warmup
+- save_warmup
+
+CV_configurations
+- cv_bl: block length for methods 'ferro' and 'bayes'
 '''
+#~~~~~~~~~~~~~~~~~~~~~~
+# Load libraries
+#~~~~~~~~~~~~~~~~~~~~~~
 
 # standard libraries
 import os
-import sys
-import time
 from tqdm import tqdm
 from pathlib import Path
 
-#########
-# Setup
-#########
+# third part imports
+import numpy as np
+import pandas as pd
+import xarray as xr
 
-model_name = "SpatBQR" # available: "SpatBQR", "SpatBQR_stat"
+# model specific functions
+from src.SBQR_utils import shift_lon, get_absolute_time, smooth_field
+from src.cross_validation import prepare_cv, get_valid_cv_iterations
+from src.file_handling import read_data, crop_ds, prepare_gridcell_data, create_nc, create_DataArray
+from src.SBQR_functions import prepare_pred_matrix, predict_model, predict_start_year
+
+#------------------------------------------------------------------------------
+# Experiment run configurations
+#------------------------------------------------------------------------------
+
+model_name = "SpatBQR"
+variable = "tasmax"
+q_level = 0.75
+subset = 0 # select from 0-5
+cv_method = "ferro" # chose from 'ferro', 'oos', 'bayes'
+start_idx = 0
+end_idx = 41
+fit_monthly = True # whether to pool all days of one month
+incl_mean = True # whether to use the ensemble mean predictor
+exp_name = "ferro" # run name that appears in the file name
+
+# where to store the fit results
+out_dir = Path(f"results/")
+fit_dir = out_dir/f"SpatBQR/q{q_level*100:.0f}/model_fits/"
+pred_dir = out_dir/f"SpatBQR/q{q_level*100:.0f}/predictions/"
+os.makedirs(pred_dir, exist_ok=True)
 
 # Specify filenames for predictions and observations
-prediction_file = Path(f"data/tasmax_day_MPI-ESM1-2-LR_dcppA-hindcast_sy_1961-2010_ly_1-10_july_europe.nc")
-observation_file = Path("data/tasmax_day_reanalysis_era5_19600101-20201231_july_regridded_t63.nc") # is global
+prediction_file = "data/tasmax_day_MPI-ESM1-2-LR_dcppA-hindcast_sy_1961-2010_ly_1-10_july_europe.nc" # only europe
+observation_file = "data/tasmax_day_reanalysis_era5_19600101-20201231_july_regridded_t63.nc" # is global
 
 # Specify filename(s) for further covariate(s)
-LSF_file = Path("data/sftlf_fx_MPI-ESM1-2-LR_esm-hist_r1i1p1f1_gn.nc") # is global
-
-# Flexible model parameters
-q_level = 0.75
-train_period = "1961:1990"
-cv_method = "ferro"
-exp_name = "test_LSF"
-cv_bl = 10
-fit_monthly = True
-nday_per_month = 31
-if fit_monthly==True:
-    file_tag = "_monthly"
-else: 
-    file_tag = ""
-incl_mean = True
-subset = 0
+LSF_file = "data/sftlf_fx_MPI-ESM1-2-LR_esm-hist_r1i1p1f1_gn.nc" # is global
 
 # Fixed model parameters
 ly_pol_degree = 3
 variable = "tasmax"
-ncoef = 10 # change, if you include more spatial predictors
+nday_per_month = 31
 model_config = {
     "ly_pol_degree": ly_pol_degree,
     "ncoef_per_pred": 4,
     "incl_mean": incl_mean
 }
 
+# Experiment configurations
+train_period = "1961:1990" # only required for cv-method 'oos'
+cv_bl = 10
+nday_per_month = 31 
+if fit_monthly==True:
+    file_tag = "_monthly"
+else:
+    file_tag = ""
+
 cv_config = {
     "training_period":train_period,
-    "cv_method":cv_method,
+    "method":cv_method,
     "block_length": cv_bl
 }
 
 # map model name to required input version number for prediction function
 version_map = { 
-    "SBQR":"v1",
-    "SBQR_v1.1":"v1",
-    "SBQR_v1.2": "v1.2",
-    "SBQR_v2": "v2",
-    "SBQR_v2.1": "v2.1",
-    "SpatBQR" : "v2.1"
+    "SpatBQR" : "v2.1",
+    "SpatBQR_stat" : "v2.1"
 }
 pred_version = version_map[model_name]
-
-# where to store the fit results
-out_dir = Path("results/")
-fit_dir = out_dir/f"SpatBQR/q{q_level*100:.0f}/model_fits/"
-pred_dir = out_dir/f"SpatBQR/q{q_level*100:.0f}/predictions/"
-os.makedirs(pred_dir, exist_ok=True)
-
-#~~~~~~~~~~~~~~~~~~~~~~
-# Load libraries
-#~~~~~~~~~~~~~~~~~~~~~~
-
-import numpy as np
-import pandas as pd
-import xarray as xr
-import scipy as scp
-import matplotlib.pyplot as plt
-
-# model specific functions
-from SBQR_utils import shift_lon, get_absolute_time, smooth_field
-from Cross_validation_utils import prepare_cv, get_valid_cv_iterations
-from data_processing import read_data, crop_ds, prepare_gridcell_data, create_nc, create_DataArray
-from SBQR_functions import prepare_pred_matrix, predict_model, predict_start_year
 
 #------------------------------------------------------------------------------
 # Read data
@@ -184,25 +200,21 @@ ds_obs = ds_obs.transpose("lon", "lat", "time")
 # Collect time information for fit
 #------------------------------------------------------------------------------
 
-nstart = len(ds_pred.start_year.values)
-nlead = nlead
-decadal_len = len(ds_pred.time) # length of each prediction time series
-
 # construct start year vectors
 init = ds_pred.start_year.values
-init_long = np.repeat(init,decadal_len)
-ndata_per_cell = len(init_long)
+init_long = np.repeat(init,len(ds_pred.time))
 
 # construct lead time polynomials
 lead_year = ds_pred.lead_year.isel(ensemble=0).values.flatten() +1
 obs_year = init_long + lead_year
 
 # find calid time CV-folds
-cv_iter_valid = get_valid_cv_iterations(init_long, obs_year, **cv_config)
+cv_start_years = get_valid_cv_iterations(init_long, obs_year, **cv_config)
     
-#########################
+# -----------------------------------------------------------------------------
 # Collect predictor data
-#########################
+# -----------------------------------------------------------------------------
+
 i_group = list(range(ncell))
 spatial_preds = {
     #"lon":lon_grid,
@@ -234,87 +246,21 @@ for ic in tqdm(range(ncell)):
 df = pd.concat(dfs).reset_index(drop=True)
 ndata = df.shape[0]
 
-############################
-# perform actual prediction
-############################
+# -----------------------------------------------------------------------------
+# Perform cross-validation in time
+# -----------------------------------------------------------------------------
 
-"""
-Please continue refactor here. Some of the data handling steps can be abbreviated using functions.
-"""
-
-# create dataset to store results (one for each quantile, to save RAM)
-ds_out = xr.Dataset(
-    coords = { 
-        "init": ds_pred.start_year.values[cv_iter_valid], 
-        "time": ds_pred.time.values,
-        "lat":lat,
-        "lon":lon
-    }
-)
-# assign lead year coordinate
-ds_out = ds_out.assign_coords(
-    lead_year= (
-        ("init","time"), 
-        ds_pred.isel(ensemble=1).lead_year.values[cv_iter_valid,:] + 1
-    )
-)
-ds_out['time'].attrs = {
-    'standard_name': 'time',
-    'long_name': 'days since initialization, counting only July',
-    'units': 'days since initialization',
-    'axis': 'T'
-}
-ds_out['init'].attrs = {
-    'standard_name': 'init',
-    'long_name': 'initialization year',
-    'units': 'year',
-    'axis': 'R'
-}
-ds_out['lat'].attrs.update({
-    'standard_name': 'latitude',
-    'long_name': 'latitude',
-    'units': 'degrees_north'
-})
-ds_out['lon'].attrs.update({
-    'standard_name': 'longitude',
-    'long_name': 'longitude',
-    'units': 'degrees_east'
-})
-
-# add absolute time coordinate
-ds_out = get_absolute_time(ds_out, init_coord="init")
+# create dataset to store results
+ds_out = create_nc(ds_pred, cv_start_years)
 
 # initialize prediction array for storing
+q_pred_field = create_DataArray(variable, q_level, cv_start_years, ds_pred)
 varname = f"{variable}_q{str(int(q_level*100)).zfill(2)}" # q01 - q99
-obsname = f"{variable}"
-varname_raw = f"{variable}_q{str(int(q_level*100)).zfill(2)}"
-varname_clim = f"{variable}_q{str(int(q_level*100)).zfill(2)}"
 
-q_pred_field = xr.DataArray(
-    np.full((        
-        len(cv_iter_valid), # init
-        decadal_len, # time
-        len(lat), # lat
-        len(lon), #lon
-    ), np.nan),
-    coords = { 
-        "init": ds_pred.start_year.values[cv_iter_valid], 
-        "time": ds_pred.time.values,
-        "lat":lat,
-        "lon":lon
-    },
-    dims =  (
-        "init", 
-        "time", 
-        "lat",
-        "lon"),
-    name = varname     
-)
-
-for istart in tqdm(range(len(cv_iter_valid))):
+for istart, time_cv_idx in enumerate(cv_start_years):
     
     # Read fit data
-    fit_file = fit_dir/f"{model_name}_{exp_name}_fit_{q_level:.2f}_tasmax_subset_{subset+1}_sy_{cv_iter_valid[istart]}{file_tag}_kriged.csv"
+    fit_file = fit_dir/f"{model_name}_{exp_name}_fit_q{q_level*100:.0f}_tasmax_subset_{subset+1}_sy_{time_cv_idx}{file_tag}_kriged.csv"
     fit = pd.read_csv(fit_file).reset_index(drop=True)
     
     # predict CV-folds for training locations
@@ -322,7 +268,7 @@ for istart in tqdm(range(len(cv_iter_valid))):
         fit = fit,
         data_train = df,
         data_pred = df,
-        iter = cv_iter_valid[istart],
+        iter = time_cv_idx,
         cv_method = cv_method,
         train_period = train_period,
         block_length = cv_bl,
@@ -355,4 +301,5 @@ ds_out.attrs.update({
     'history': 'Created ' + xr.coding.times.format_timestamp(pd.Timestamp.now()),
 })
 
-ds_out.to_netcdf(pred_dir/f"{model_name}_{exp_name}_training_subset_{subset+1}_predictions_q{q_level:.2f}{file_tag}.nc")
+file_name = pred_dir/f"{model_name}_{exp_name}_training_subset_{subset+1}_predictions_q{q_level*100:.0f}{file_tag}.nc"
+ds_out.to_netcdf(file_name)

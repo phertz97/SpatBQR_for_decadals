@@ -1,7 +1,18 @@
 '''
 Performs the spatial interpolation for SpatBQR, looped over all cv-iterations and all spatial subsets.
 
-Author:
+Author: Philipp Ertz
+
+Settings:
+- model_name
+- exp_name
+- q_level 
+- subset 0-5
+- fit_monthly True/False
+- cv_method "ferro", "oos", "bayes"
+
+Kriging settings:
+- sample True/False
 '''
 
 # technical packages
@@ -14,13 +25,13 @@ import numpy as np
 import pandas as pd
 
 # specific functions for SBQR
-from data_processing import read_data
-from cross_validation import get_valid_cv_iterations
-from SBQR_kriging_functions import krig_parameter, haversine_distance, draw_cond_GRF_it
+from src.file_handling import read_data
+from src.cross_validation import get_valid_cv_iterations
+from src.SBQR_kriging_functions import krig_parameter, haversine_distance, draw_cond_GRF_it
 
 # Experiment run related config
 model_name = "SpatBQR"
-exp_name = "test_LSF"
+exp_name = "ferro"
 q_level = 0.75
 subset = 0
 fit_monthly = True
@@ -31,7 +42,7 @@ cv_bl = 10
 train_period = "1961:1990"
 cv_config = {
     "training_period":train_period,
-    "cv_method":cv_method,
+    "method":cv_method,
     "block_length": cv_bl
 }
 
@@ -60,8 +71,8 @@ else:
 # -----------------------------------------------------------------------------
 
 # Specify filenames for predictions and observations
-prediction_file = Path("../Data/tasmax_day_MPI-ESM1-2-LR_dcppA-hindcast_sy_1961-2010_ly_1-10_july_europe.nc")
-observation_file = Path("../Data/tasmax_day_reanalysis_era5_19600101-20201231_july_regridded_t63.nc") # is global
+prediction_file = Path("data/tasmax_day_MPI-ESM1-2-LR_dcppA-hindcast_sy_1961-2010_ly_1-10_july_europe.nc")
+observation_file = Path("data/tasmax_day_reanalysis_era5_19600101-20201231_july_regridded_t63.nc") # is global
 
 # not so flexible model parameters
 ncell_train = 110
@@ -93,14 +104,14 @@ lead_year = ds_pred.lead_year.isel(ensemble=0).values.flatten() +1
 obs_year = init_long + lead_year
 
 # find calid time CV-folds
-cv_iter_valid = get_valid_cv_iterations(init_long, obs_year, **cv_config)
+cv_start_years = get_valid_cv_iterations(init_long, obs_year, **cv_config)
 
 # select spatial subset
 icell_train = CV_train.copy()[:,subset]
 icell_train.sort()
 icell_veri = np.setdiff1d(np.arange(ncell), icell_train)
 
-# Coordinates
+# get coordinates
 
 # calculate coordinate matrix np.array[M,2]
 lon_train = lon_grid.flatten()[icell_train]
@@ -116,14 +127,10 @@ coords_veri = np.column_stack((lon_veri,lat_veri))
 # Run script for all cross-validation iterations
 # -----------------------------------------------------------------------------
 
-for cv_idx in tqdm(
-    cv_iter_valid[:],
-    desc = "CV-iteration",
-    position=0,
-):
+for cv_idx in cv_start_years:
 
     # Load fit
-    fit_file = fit_dir/f"{model_name}_{exp_name}_fit_{q_level:.2f}_tasmax_subset_{subset+1}_sy_{cv_idx}{file_tag}.csv"
+    fit_file = fit_dir/f"{model_name}_{exp_name}_fit_q{q_level*100:.0f}_tasmax_subset_{subset+1}_sy_{cv_idx}{file_tag}.csv"
     fit = pd.read_csv(fit_file)[nwarmup[q_level]:].reset_index(drop=True)
 
     df_interpolated = krig_parameter(
@@ -137,4 +144,5 @@ for cv_idx in tqdm(
         sample = sample
     )
 
-    df_interpolated.to_csv(fit_dir/f"{model_name}_{exp_name}_fit_{q_level:.2f}_tasmax_subset_{subset+1}_sy_{cv_idx}{file_tag}_kriged.csv", index=False)
+    file_name = fit_dir/f"{model_name}_{exp_name}_fit_q{q_level*100:.0f}_tasmax_subset_{subset+1}_sy_{cv_idx}{file_tag}_kriged.csv"
+    df_interpolated.to_csv(file_name, index=False)

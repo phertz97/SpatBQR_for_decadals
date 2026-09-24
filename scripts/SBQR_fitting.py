@@ -42,8 +42,8 @@ nest_asyncio.apply()
 os.environ["STAN_NUM_THREADS"] = "4" # What does this do?
 
 # specific functions
-from src.file_handling import read_data, crop_ds, prepare_gridcell_data
 from src.SBQR_utils import smooth_field
+from src.file_handling import read_data, crop_ds, prepare_gridcell_data
 from src.SBQR_functions import prepare_pred_matrix, set_priors
 from src.cross_validation import prepare_cv, get_valid_cv_iterations
 
@@ -56,11 +56,11 @@ variable = "tasmax"
 q_level = 0.75
 subset = 0 # select from 0-5
 cv_method = "ferro" # chose from 'ferro', 'oos', 'bayes'
-start_idx = 3
-end_idx = 42
+start_idx = 0
+end_idx = 41
 fit_monthly = True # whether to pool all days of one month
 incl_mean = True # whether to use the ensemble mean predictor
-exp_name = "test_LSF" # run name that appears in the file name
+exp_name = "ferro" # run name that appears in the file name
 
 # Stan configurations
 stan_file = "models/SpatBQR.stan"
@@ -76,11 +76,11 @@ fit_dir = out_dir/f"SpatBQR/q{q_level*100:.0f}/model_fits/"
 os.makedirs(fit_dir, exist_ok=True)
 
 # Specify filenames for predictions and observations
-prediction_file = out_dir/"data/tasmax_day_MPI-ESM1-2-LR_dcppA-hindcast_sy_1961-2010_ly_1-10_july_europe.nc" # only europe
-observation_file = out_dir/"data/tasmax_day_reanalysis_era5_19600101-20201231_july_regridded_t63.nc" # is global
+prediction_file = "data/tasmax_day_MPI-ESM1-2-LR_dcppA-hindcast_sy_1961-2010_ly_1-10_july_europe.nc" # only europe
+observation_file = "data/tasmax_day_reanalysis_era5_19600101-20201231_july_regridded_t63.nc" # is global
 
 # Specify filename(s) for further covariate(s)
-LSF_file = out_dir/"data/sftlf_fx_MPI-ESM1-2-LR_esm-hist_r1i1p1f1_gn.nc" # is global
+LSF_file = "data/sftlf_fx_MPI-ESM1-2-LR_esm-hist_r1i1p1f1_gn.nc" # is global
 
 # Flexible model parameters
 ncell_train = 110
@@ -93,7 +93,6 @@ model_config = {
     "ncoef_per_pred": 4,
     "incl_mean": incl_mean
 }
-nc_scale = 1 # number of predictors for scale (1=constant)
 
 # Experiment configurations
 train_period = "1961:1990" # only required for cv-method 'oos'
@@ -372,6 +371,6 @@ for time_cv_idx in cv_start_years[start_idx:end_idx]:
     # -------------------------------------------------------------------------
 
     fit_df = fit.to_frame()
-    file_name = fit_dir/f"{model_name}_{exp_name}_fit_{q_level:.2f}_tasmax_subset_{subset+1}_sy_{time_cv_idx}{file_tag}.csv"
+    file_name = fit_dir/f"{model_name}_{exp_name}_fit_q{q_level*100:.0f}_tasmax_subset_{subset+1}_sy_{time_cv_idx}{file_tag}.csv"
     print(file_name)
     fit_df.to_csv(file_name, index=False)
