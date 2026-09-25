@@ -27,6 +27,7 @@ import pandas as pd
 # specific functions for SBQR
 from src.file_handling import read_data
 from src.cross_validation import get_valid_cv_iterations
+from src.data_preparation import get_grid_information
 from src.SBQR_kriging_functions import krig_parameter, haversine_distance, draw_cond_GRF_it
 
 # Experiment run related config
@@ -79,20 +80,36 @@ ncell_train = 110
 
 # Read prediction/observation files
 ds_pred, ds_obs = read_data(prediction_file, observation_file)
+grid_config = get_grid_information(ds_pred)
+ncell = grid_config["ncell"]
+lon_grid = grid_config["lon_grid"]
+lat_grid = grid_config["lat_grid"]
 
-# Parse grid information
-lon = ds_pred.lon.values.copy()
-lat = ds_pred.lat.values.copy()
-grid = np.meshgrid(lat,lon) # grid starts bottom left corner
-lon_grid = grid[1]
-lat_grid = grid[0]
-nlon = len(lon)
-nlat = len(lat)
-ncell = nlon*nlat
+# -----------------------------------------------------------------------------
+# Select spatial subset
+# -----------------------------------------------------------------------------
 
-# select grid cells for training
 np.random.seed(1960)
 CV_train = np.random.choice(ncell,ncell, replace=False).reshape(ncell_train, int(ncell/ncell_train))
+
+# select spatial subset
+icell_train = CV_train.copy()[:,subset]
+icell_train.sort()
+icell_veri = np.setdiff1d(np.arange(ncell), icell_train)
+
+# get coordinates for training grid cells
+lon_train = lon_grid.flatten()[icell_train]
+lat_train = lat_grid.flatten()[icell_train]
+coords = np.column_stack((lon_train,lat_train))
+
+# calculate coordinate for interpoalation grid cells
+lon_veri = lon_grid.flatten()[icell_veri]
+lat_veri = lat_grid.flatten()[icell_veri]
+coords_veri = np.column_stack((lon_veri,lat_veri))
+
+# -----------------------------------------------------------------------------
+# Perform temporal cross-validation
+# -----------------------------------------------------------------------------
 
 # construct start year vectors
 init = ds_pred.start_year.values
@@ -105,23 +122,6 @@ obs_year = init_long + lead_year
 
 # find calid time CV-folds
 cv_start_years = get_valid_cv_iterations(init_long, obs_year, **cv_config)
-
-# select spatial subset
-icell_train = CV_train.copy()[:,subset]
-icell_train.sort()
-icell_veri = np.setdiff1d(np.arange(ncell), icell_train)
-
-# get coordinates
-
-# calculate coordinate matrix np.array[M,2]
-lon_train = lon_grid.flatten()[icell_train]
-lat_train = lat_grid.flatten()[icell_train]
-coords = np.column_stack((lon_train,lat_train))
-
-# calculate coordinate matrix np.array[M,2]
-lon_veri = lon_grid.flatten()[icell_veri]
-lat_veri = lat_grid.flatten()[icell_veri]
-coords_veri = np.column_stack((lon_veri,lat_veri))
 
 # -----------------------------------------------------------------------------
 # Run script for all cross-validation iterations

@@ -86,116 +86,6 @@ def crop_ds(ds, ds_crop):
     return ds_out
 
 #------------------------------------------------------------------------------
-# Data manipulation for model pipeline
-#------------------------------------------------------------------------------
-
-def monthly_quantile(da, q_level, nday_per_month=31):
-
-    axis = da.get_axis_num("time")
-    L = da.sizes["time"] // nday_per_month * nday_per_month
-    
-    da_trim = da.isel({"time": slice(L)})
-
-    # find new shape
-    new_shape = list(da_trim.shape)
-    new_shape[axis] = L // nday_per_month
-    new_shape.insert(axis + 1, nday_per_month)
-
-    # reshape data
-    data = da_trim.data.reshape(new_shape)
-    da_blocked = xr.DataArray(
-        data,
-        dims=(
-            da_trim.dims[:axis]
-            + (f"time_block", f"time_inner")
-            + da_trim.dims[axis + 1:]
-        ),
-        coords={k: v for k, v in da_trim.coords.items() if k != "time"},
-    )
-
-    # calculate quantiles
-    da_q = da_blocked.quantile(
-        q_level,
-        dim=(f"time_inner", "ensemble"),
-    )
-
-    # reshape output back
-    data_full = np.repeat(da_q.data, nday_per_month, axis=axis-1)
-    raw_quantile = da_trim.isel(ensemble=0).copy(data=data_full)
-
-    return raw_quantile
-
-def prepare_gridcell_data(
-        ds_pred,
-        ds_obs,
-        ilon, 
-        ilat,
-        q_level:float,
-        fit_monthly:bool=True,
-        nday_per_month:int=31,
-        igroup:int=1,
-        spatial_preds:dict=None
-    ):
-    """
-    Selects the grid cell data from ds_pred and ds_obs
-    and provides them in the data frame as needed for model estimation.
-    """
-    
-    # get time parameters
-    variable = list(ds_pred.data_vars)[0]
-    decadal_len = len(ds_pred.time)
-    init = ds_pred.start_year.values
-    nstart = len(init)
-    nlead = len(np.unique(ds_pred.lead_year.values))
-    
-    # select grid cell
-    ts_obs = ds_obs.isel(lon=ilon, lat=ilat)
-    ts_fc = ds_pred.isel(lon=ilon, lat=ilat)
-    
-    #--------------------------------------------------------------------------
-    # prepare data frame
-    #--------------------------------------------------------------------------
-    
-    data = pd.DataFrame()
-    ens_mean = ts_fc[variable].mean(dim="ensemble")
-    if fit_monthly==True:
-        da_coarse = ens_mean.copy().coarsen({"time":nday_per_month}).mean()
-        data_input = np.repeat(da_coarse.data, nday_per_month, axis=ens_mean.get_axis_num("time"))
-        ens_mean = ens_mean.isel({"time": slice(data_input.shape[ens_mean.get_axis_num("time")])}).copy(data=data_input)
-        raw_quantile = monthly_quantile(ts_fc[variable], q_level, nday_per_month)
-    else:
-        raw_quantile = ts_fc[variable].quantile(q_level,dim="ensemble")
-
-    
-    data["ens_mean"] = ens_mean.values.flatten()
-    data["raw_quantile"] = raw_quantile.values.flatten()
-    data["lead_year"] = ds_pred.lead_year.isel(ensemble=0).values.flatten().astype("int") + 1
-    
-    # prepare time axes
-    sy_mat = np.tile(init,(decadal_len,1)).T
-    data["start_year"] = sy_mat.flatten()
-    data["obs_year"] = data["start_year"] + data["lead_year"]
-    #data["t"] = (data["start_year"] - int(init.mean()))/(init.max() - init.min())
-    ndata_per_cell = data.shape[0]
-    data["group"] = np.repeat(igroup, ndata_per_cell)
-
-    # Prepare spatial covariates
-    if spatial_preds is not None:
-        for k in spatial_preds.keys():
-            data[k] = np.repeat(spatial_preds[k][ilon, ilat], ndata_per_cell)
-    
-    # prepare observation matrix
-    ymat = np.zeros_like(ds_pred.lead_year.isel(ensemble=0).values, dtype="float64") #[NSTART,DECADAL_LEN]
-    for sy in range(nstart):
-        start = str(ds_pred.start_year.values.min()+sy+1)
-        end = str(ds_pred.start_year.values.min()+sy+nlead)
-        ymat[sy,:] = ts_obs.sel(time=slice(start,end))[variable].values
-    y_obs = ymat.flatten()
-    data["y"] = y_obs
-
-    return data
-
-#------------------------------------------------------------------------------
 # Write data
 #------------------------------------------------------------------------------
 
@@ -324,7 +214,7 @@ def init_output_ds(
         target quantile for calibration
     file_config: dict
         dictionary to support file naming. It needs to contain the following elements:
-            mod_name
+            model_name
             output_dir
             cv_method
             file_tag (i.e. "", or "monthly")
@@ -336,9 +226,9 @@ def init_output_ds(
     """
 
     # parse parameters for file naming
-    mod_name = file_config["mod_name"]
-    if mod_name is None:
-        raise ValueError("Missing mod_name in file_config.")
+    model_name = file_config["model_name"]
+    if model_name is None:
+        raise ValueError("Missing model_name in file_config.")
     output_dir = file_config["output_dir"]
     if output_dir is None:
         raise ValueError("Missing output_dir in file_config.")
@@ -397,7 +287,7 @@ def init_output_ds(
     ds_out.attrs.update({
         'Conventions': 'CF-1.8',
         'history': 'Created with xarray + CF conventions',
-        'title': f'{mod_name} predictions for the {q_level:.2f}-quantile of {variable}',
+        'title': f'{model_name} predictions for the {q_level:.2f}-quantile of {variable}',
         'institution': 'University of Bonn, Institute of Geosciences, Meteorology Section',
         'source': 'Own calculations',
         'history': 'Created ' + xr.coding.times.format_timestamp(pd.Timestamp.now()),
@@ -441,7 +331,7 @@ def init_output_ds(
     # ~~ Writing files ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     
     # create output directories
-    fit_dir = output_dir/f"{mod_name}"/f"q{q_level*100:.0f}"/"predictions"
+    fit_dir = output_dir/f"{model_name}"/f"q{q_level*100:.0f}"/"predictions"
     raw_dir = output_dir/"Raw"/f"q{q_level*100:.0f}"/"predictions"
     clim_dir = output_dir/"Clim"/f"q{q_level*100:.0f}"/"predictions"
     obs_dir = output_dir/"Obs"
@@ -451,7 +341,7 @@ def init_output_ds(
     obs_dir.mkdir(parents=True, exist_ok=True)
 
     # filenames
-    filename_fc_cal = fit_dir/f"{mod_name}_{cv_method}_predictions_q{q_level*100:.0f}.nc"
+    filename_fc_cal = fit_dir/f"{model_name}_{cv_method}_predictions_q{q_level*100:.0f}.nc"
     filename_fc_raw = raw_dir/f"raw_{cv_method}_predictions_q{q_level*100:.0f}{file_tag}.nc"
     filename_fc_clim = clim_dir/f"climatology_{cv_method}_predictions_q{q_level*100:.0f}{file_tag}.nc"
     filename_obs = obs_dir/f"observations_{cv_method}{file_tag}.nc"
@@ -473,8 +363,8 @@ def write_output(
     Writes the calibrated output for one grid cell to the specified files.
     """
     # parse parameters for file naming
-    mod_name = file_config["mod_name"]
-    if mod_name is None:
+    model_name = file_config["model_name"]
+    if model_name is None:
         raise ValueError("Missing mode_name in file_config.")
     output_dir = file_config["output_dir"]
     if output_dir is None:
@@ -497,13 +387,13 @@ def write_output(
     obsname = f"{variable}"
     
     # directories
-    fit_dir = output_dir/f"{mod_name}"/f"q{q_level*100:.0f}"/"predictions"
+    fit_dir = output_dir/f"{model_name}"/f"q{q_level*100:.0f}"/"predictions"
     raw_dir = output_dir/"Raw"/f"q{q_level*100:.0f}"/"predictions"
     clim_dir = output_dir/"Clim"/f"q{q_level*100:.0f}"/"predictions"
     obs_dir = output_dir/"Obs"
     
     # filenames
-    filename_fc_cal = fit_dir/f"{mod_name}_{cv_method}_predictions_q{q_level*100:.0f}.nc"
+    filename_fc_cal = fit_dir/f"{model_name}_{cv_method}_predictions_q{q_level*100:.0f}.nc"
     filename_fc_raw = raw_dir/f"raw_{cv_method}_predictions_q{q_level*100:.0f}{file_tag}.nc"
     filename_fc_clim = clim_dir/f"climatology_{cv_method}_predictions_q{q_level*100:.0f}{file_tag}.nc"
     filename_obs = obs_dir/f"observations_{cv_method}{file_tag}.nc"

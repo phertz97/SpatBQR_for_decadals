@@ -43,8 +43,9 @@ os.environ["STAN_NUM_THREADS"] = "4" # What does this do?
 
 # specific functions
 from src.SBQR_utils import smooth_field
-from src.file_handling import read_data, crop_ds, prepare_gridcell_data
-from src.SBQR_functions import prepare_pred_matrix, set_priors
+from src.file_handling import read_data, crop_ds
+from src.data_preparation import prepare_gridcell_data, get_grid_information, prepare_model_df
+from src.SBQR_functions import prepare_pred_matrix
 from src.cross_validation import prepare_cv, get_valid_cv_iterations
 
 #------------------------------------------------------------------------------
@@ -72,8 +73,12 @@ save_warmup = True
 
 # where to store the fit results
 out_dir = Path(f"results/")
-fit_dir = out_dir/f"SpatBQR/q{q_level*100:.0f}/model_fits/"
+fit_dir = out_dir/f"{model_name}/q{q_level*100:.0f}/model_fits/"
 os.makedirs(fit_dir, exist_ok=True)
+if fit_monthly==True:
+    file_tag = "_monthly"
+else:
+    file_tag = ""
 
 # Specify filenames for predictions and observations
 prediction_file = "data/tasmax_day_MPI-ESM1-2-LR_dcppA-hindcast_sy_1961-2010_ly_1-10_july_europe.nc" # only europe
@@ -87,54 +92,29 @@ ncell_train = 110
 
 # Fixed model parameters
 ly_pol_degree = 3
-ncoef_per_pred = 4
+nday_per_month = 31
 model_config = {
     "ly_pol_degree": ly_pol_degree,
     "ncoef_per_pred": 4,
     "incl_mean": incl_mean
 }
 
-# Experiment configurations
+# prepare cross-validation
 train_period = "1961:1990" # only required for cv-method 'oos'
 cv_bl = 10
-nday_per_month = 31 
-if fit_monthly==True:
-    file_tag = "_monthly"
-else:
-    file_tag = ""
-
 cv_config = {
     "training_period":train_period,
     "method":cv_method,
     "block_length": cv_bl
 }
 
-#------------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 # Read data
-#------------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 
 # Read prediction/observation files
 ds_pred, ds_obs = read_data(prediction_file, observation_file)
-
-# Parse grid information
-lon = ds_pred.lon.values.copy()
-lat = ds_pred.lat.values.copy()
-grid = np.meshgrid(lat,lon) # grid starts bottom left corner
-lon_grid = grid[1]
-lat_grid = grid[0]
-nlon = len(lon)
-nlat = len(lat)
-ncell = nlon*nlat
-
-# Lon lat index grid (for indexing)
-lon_i = np.arange(nlon)
-lat_i = np.arange(nlat)
-idx_grid = np.meshgrid(lat_i, lon_i)
-lon_i_grid = idx_grid[1].flatten() # latitude increases first
-lat_i_grid = idx_grid[0].flatten()
-
-# Cell index
-cell_idx = np.arange(ncell).reshape((nlon,nlat))
+grid_config = get_grid_information(ds_pred)
 
 # Read spatial covariate data (Land-fraction)
 ds_lsf = xr.open_dataset(LSF_file)
@@ -143,63 +123,47 @@ ds_lsf = crop_ds(ds_lsf, ds_pred)
 # Smooth the predictor field for land sea fraction (9 grid cell neighborhood mean)
 LSF_field = ds_lsf.copy().sftlf.values
 LSF_smooth = np.zeros_like(LSF_field)
+nlon = grid_config["nlon"]
+nlat = grid_config["nlat"]
 for ilon in range(nlon):
     for ilat in range(nlat):
         LSF_smooth[ilat,ilon] = smooth_field(LSF_field,ilat,ilon)
 
-#------------------------------------------------------------------------------
-# Align predictions and observations in time
-#------------------------------------------------------------------------------
+spatial_preds = {
+    #"lon":lon_grid,
+    "lat":grid_config["lat_grid"], 
+    "LF":LSF_smooth.T/100
+}
 
-pred_start_years = ds_pred.start_year.values
-obs_years = pd.to_datetime(ds_obs.time).year
-nlead = len(np.unique(ds_pred.lead_year.values))
+df = prepare_model_df(
+    ds_pred,
+    ds_obs,
+    spatial_preds,
+    q_level,
+    fit_monthly
+)
 
-# cut off observations before first predicted year
-if obs_years.min() <= pred_start_years[0]:
-    obs_year_min = pred_start_years[0] + 1
+# -----------------------------------------------------------------------------
+# Select spatial subset
+# -----------------------------------------------------------------------------
 
-else:
-    obs_year_min = obs_years.min()
+# prepare spatial cross-validation folds
+ncell = grid_config["ncell"]
+np.random.seed(1960)
+nfold = int(ncell/ncell_train)
+CV_train = np.random.choice(ncell,ncell, replace=False)
+CV_train = CV_train.reshape(ncell_train, nfold)
 
-# cut off observations after last predicted year
-if obs_years.max() > pred_start_years[-1] + nlead:
-    obs_year_max = pred_start_years[-1] + nlead
+# select training and verification grid cells
+icell_train = CV_train[:,subset]
+icell_train.sort()
 
-else:
-    obs_year_max = obs_years.max()
+# select sdata for subset
+df_train = df[df.group.isin(icell_train)].reset_index(drop=True)
 
-# cut off decadals predating first observation
-if pred_start_years[0] < obs_year_min - 1:
-    start_year_min = obs_year_min -1
-else:
-    start_year_min = pred_start_years.min()
-
-# cut off decadals with unavailable observations at the end
-if pred_start_years[-1] + nlead > obs_year_max:
-    start_year_max = obs_year_max -10
-else:
-    start_year_max = pred_start_years.max()
-
-# filter prediction and observation file
-ds_pred = ds_pred.sel(start_year=slice(start_year_min,start_year_max))
-ds_obs = ds_obs.sel(time=slice(f"{obs_year_min}", f"{obs_year_max}"))
-
-#------------------------------------------------------------------------------
-# Check data dimensions
-#------------------------------------------------------------------------------
-
-# Ensure dimensions [LON, LAT, ENS, START_YEAR, TIME]
-ds_pred = ds_pred.transpose("lon", "lat", "ensemble", "start_year", "time")
-
-# Clean up observation data set and ensure dimensions [LON, LAT, TIME]
-keep_dims = {"lon", "lat", "time"}
-vars_to_keep = [
-    v for v, da in ds_obs.data_vars.items()
-    if keep_dims.issubset(set(da.dims))
-]
-ds_obs = ds_obs[vars_to_keep]
-ds_obs = ds_obs.transpose("lon", "lat", "time")
+# reshift group column (for grid-cell alignment to coordinates in Stan)
+cell_map = pd.Series(np.arange(ncell_train)+1, index=np.unique(df_train.group))
+df_train.loc[:,"group"] = df_train["group"].map(cell_map)
 
 #------------------------------------------------------------------------------
 # Collect time information for fit
@@ -215,55 +179,6 @@ obs_year = init_long + lead_year
 
 # find calid time CV-folds
 cv_start_years = get_valid_cv_iterations(init_long, obs_year, **cv_config)
-
-# -----------------------------------------------------------------------------
-# Select spatial subset
-# -----------------------------------------------------------------------------
-
-# prepare spatial cross-validation folds
-np.random.seed(1960)
-nfold = int(ncell/ncell_train)
-CV_train = np.random.choice(ncell,ncell, replace=False)
-CV_train = CV_train.reshape(ncell_train, nfold)
-
-# select training and verification grid cells
-icell_train = CV_train[:,subset]
-icell_train.sort()
-
-# -----------------------------------------------------------------------------
-# Prepare training and verification data
-# ----------------------------------------------------------------------------- 
-
-# Preparation for gridcell vector for stan
-i_group = icell_train.tolist()
-spatial_preds = {
-    "lat":lat_grid, 
-    "LF":LSF_smooth.T/100
-}
-
-# Collect predictor data for training locations
-dfs_train = []
-for ic in tqdm(icell_train):
-    ilon = lon_i_grid[ic]
-    ilat = lat_i_grid[ic]
-    i_cell = cell_idx[ilon,ilat]
-    
-    data_gc = prepare_gridcell_data(
-        ds_pred, 
-        ds_obs, 
-        ilon,
-        ilat,
-        q_level, 
-        fit_monthly,
-        nday_per_month,
-        igroup = i_group.index(i_cell) + 1,
-        spatial_preds=spatial_preds
-    )
-    
-    dfs_train.append(data_gc)
-    
-df_train = pd.concat(dfs_train).reset_index(drop=True)
-ndata = df_train.shape[0]
 
 # -----------------------------------------------------------------------------
 # Perform cross-validation in time
@@ -304,8 +219,8 @@ for time_cv_idx in cv_start_years[start_idx:end_idx]:
     yloc_vec = X_train["group"].map(yloc).values 
     
     # calculate coordinate matrix np.array[M,2]
-    lon_train = lon_grid.flatten()[icell_train]
-    lat_train = lat_grid.flatten()[icell_train]
+    lon_train = grid_config["lon_grid"].flatten()[icell_train]
+    lat_train = grid_config["lat_grid"].flatten()[icell_train]
     coords = np.column_stack((lon_train,lat_train))
     
     # prepare predictor matrix X
@@ -318,9 +233,6 @@ for time_cv_idx in cv_start_years[start_idx:end_idx]:
     # -------------------------------------------------------------------------
     
     print(f"Running cv-round {time_cv_idx} for experiment {exp_name}...")
-
-    print("Get priors")
-    prior_dict = set_priors(ncoef, nfield, ncell_train)
 
     # Initialization for sampler
     init0 = {

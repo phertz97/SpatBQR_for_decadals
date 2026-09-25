@@ -17,7 +17,21 @@ SpatBQR_for_deacadals/
 │   └── SpatBQR.stan
 ├── data/
 ├── src/
+│   ├── lead_time_polynomials.csv
+│   ├── cross_validation.py
+│   ├── data_preparation.py
+│   ├── file_handling.py
+│   ├── SBQR_functions.py
+│   ├── SBQR_kriging_functions.py
+│   ├── SBQR_utils.py
+│   └── UnivBQR_processing.py
 ├── scripts/
+│   ├── Pooled_BQR_fitting.py
+│   ├── Pooled_BQR_prediction.py
+│   ├── run_UnivBQR.py
+│   ├── SBQR_fittgin.py
+│   ├── SBQR_kriging.py
+│   └── SBQR_prediction.py 
 ├── results/
 ├── figures/
 ├── notebooks/

@@ -34,7 +34,8 @@ import contextlib
 import json
 
 from src.SBQR_utils import get_absolute_time, shift_lon
-from src.file_handling import write_parameter_set, prepare_gridcell_data
+from src.file_handling import write_parameter_set
+from src.data_preparation import prepare_gridcell_data
 from src.cross_validation import prepare_cv
 
 # -----------------------------------------------------------------------------
@@ -65,7 +66,6 @@ def prepare_pred_matrix(data, **kwargs):
 
     # get kwargs
     pol_degr = kwargs.get("pol_degr")
-    ncoef_per_pred = kwargs.get("ncoef_per_pred")
     incl_mean = kwargs.get("incl_mean")
     trend_model = kwargs.get("trend_model")
 
@@ -98,6 +98,7 @@ def prepare_pred_matrix(data, **kwargs):
     Xmat = Xmat_i.copy()
     
     # ensemble mean part
+    ncoef_per_pred = Xmat_i.shape[1]
     if incl_mean==True:
         mean_mat = Xmat_i*np.tile(data["ens_mean"].values,(ncoef_per_pred,1)).T
         Xmat = np.column_stack((Xmat, mean_mat))
@@ -116,15 +117,13 @@ def prepare_fit_data(data, **kwargs):
 
     This function needs to be called for both training and verification data separately.
     '''
-
-    ncoef = kwargs.get("ncoef")
   
     # construct data frame
     N = data.shape[0]
-    K = ncoef
     
     # construct predictor matrix from data
     Xmat = prepare_pred_matrix(data,**kwargs)
+    K = Xmat.shape[1]
     if Xmat.shape!=(N,K):
         print(Xmat.shape)
         raise Exception("Something went wrong, ncoef and column number in predictor matrix differ.")
