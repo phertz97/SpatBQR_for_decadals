@@ -4,7 +4,7 @@ functions {
         real logC;
         real loss;
 
-        // Numerical safety
+        // numerical safety
         if (sigma <= 0) reject("sigma must be positive");
         if (tau <= 0 || tau >= 1) reject("tau must be in (0,1)");
         
@@ -29,7 +29,7 @@ data {
     real tau; // quantile to be fitted
 }
 transformed data {
-    // take observational quantile as offset to keep intercept inside the prior range
+    // observational quantile as offset
     real yloc = quantile(y,tau);
 }
 parameters {
@@ -49,5 +49,5 @@ model {
     }
 }
 generated quantities {
-    real y_corr = quantile(y,tau); // necessary for properly predicting from the model
+    real y_corr = quantile(y,tau); // output quantile offset
 }

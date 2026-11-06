@@ -1,6 +1,6 @@
-// SpatBQR-code. Scale model is spatially constant. GRFs refer to beta.2, i.e. linear lead time, when no init predictor is provided.
+// SpatBQR-code. Scale model is spatially constant. GRF refers to beta.2, i.e. linear lead time, when no init predictor is provided.
 functions {
-    // Vectorized asymmetrische laplace lpdf
+    // Vectorized asymmetric laplace lpdf
     real asym_laplace_lpdf(vector y, vector mu, vector sigma, real tau) {
         int N = num_elements(y);
         real lp = 0;
@@ -21,7 +21,7 @@ functions {
     }
     // great circle distance, input in degrees
     real haversine_distance(vector x1, vector x2, real R) {
-        // Umrechnung Grad -> Radiant
+        // conversion degree -> rad
         real lat1 = x1[2] * pi() / 180.0;
         real lon1 = x1[1] * pi() / 180.0;
         real lat2 = x2[2] * pi() / 180.0;
@@ -34,7 +34,7 @@ functions {
         a = fmin(1, fmax(0, a)); // clamp to [0,1]
         real c = 2 * atan2(sqrt(a), sqrt(1 - a));
         
-        return R * c; // Distance on sphere
+        return R * c; // distance on sphere
     }
     // exponential covariance function
     real exp_cov(real h, real sigma, real rho) {
@@ -45,7 +45,7 @@ functions {
     }
 }
 data {
-    // Dimensions
+    // dimensions
     int N; // total number of observations
     int M; // number of grid cells 
     int P; // number of predictors, including spatial covariates
@@ -62,10 +62,10 @@ data {
 }
 transformed data {
     // set constants
-    real R = 6371.0; // Earth Radius in km
+    real R = 6371.0; // Earth radius in km
 
     // calculate distance matrix from coords
-    matrix[M, M] D; //distance matrix
+    matrix[M, M] D; // distance matrix
     
     for (i in 1:M) {
         for (j in i:M) {
@@ -82,12 +82,12 @@ parameters {
     real scale; // coefficients for ALD scale
 
     // Covariance structure of (currently 2) GRFs
-    vector<lower=1e-6>[1] sigma; // process standard deviations
-    vector<lower=1e-6>[1] rho; // ranges/length scales
-    vector<lower=0>[1] tau2; // nuggets
+    vector<lower=1e-6>[1] sigma; // process standard deviation
+    vector<lower=1e-6>[1] rho; // length scale
+    vector<lower=0>[1] tau2; // nugget
 
     // GRF representations
-    vector[M] a2_field; // GRF representations (0 mean) for local scale correction
+    vector[M] a2_field; // GRF representations (0 mean)
 }
 model {
     // prior regression coefficients
