@@ -1,8 +1,11 @@
 """
-Generates predictions for UnivBQR, Raw Model, Climatology and Observations.
+run_UnivBQR.py
 
-Update March 6, 2026: implemented grid-cell wise processing and file writing. 
-Loop over quantiles was removed again. Version 3.0.1.
+Author: Philipp Ertz
+Last Edited: 2026-11-06
+
+Generates predictions for UnivBQR, Raw Model, Climatology and Observations.
+Data and results are loaded and written for each grid cell separately.
 """
 
 # maths and data analysis
@@ -15,7 +18,7 @@ import netCDF4 as nc
 import cmdstanpy
 from cmdstanpy import CmdStanModel
 
-# technical packages: time handling, file tree handling
+# technical packages
 from tqdm import tqdm
 import os
 import shutil
@@ -49,7 +52,7 @@ ncores = 6 # number of cores for parallel processing
 model_name = "UnivBQR"
 variable = "tasmax"
 q_level = 0.5
-cv_method = "ferro" # "oos" or "petal"
+cv_method = "ferro" #or "oos" or "petal"
 fit_monthly = True # whether to pool all days of one month
 incl_mean = True # whether to use the ensemble mean predictor
 trend_model = False # whether to include a linear start year dependency
@@ -83,7 +86,7 @@ ncoef_per_pred = (pol_degr+1)*(trend_degr + 1)
 ncoef = ncoef_per_pred * (1 + incl_mean)
 print(f"Fitting {model_name} with {ncoef} coefficients...")
 
-# where to store the fit results
+# paths for storing output
 out_dir = Path(f"results/")
 fit_dir = out_dir/f"{model_name}/q{q_level*100:.0f}/predictions/"
 param_dir = out_dir/f"{model_name}/q{q_level*100:.0f}/model_fits/"
@@ -116,7 +119,7 @@ prediction_file = f"data/tasmax_day_MPI-ESM1-2-LR_dcppA-hindcast_sy_1961-2010_ly
 
 ds_pred, ds_obs = read_data(prediction_file, observation_file)
 
-# Parse grid information
+# parse grid information
 grid_config = get_grid_information(ds_pred)
 if cell_max > grid_config["ncell"]:
     cell_max=grid_config["ncell"]
@@ -153,7 +156,7 @@ cv_start_years = get_valid_cv_iterations(init_long, obs_year, **cv_config)
 # Collect final configurations
 # -----------------------------------------------------------------------------
 
-# construct model configuration
+# model configuration
 model_config = {
     "model_name": model_name,
     "pol_degr": pol_degr,
@@ -163,7 +166,7 @@ model_config = {
     "par_names": [f"beta[{i+1}]" for i in range(ncoef)] + ["sigma","y_corr"]
 }
 
-# construct configuration for Stan fit (Stan-code and data are passed separately)
+# sampler configuration for Stan
 stan_config = {
     "num_chains":num_chains,
     "num_samples": num_samples,
@@ -171,7 +174,7 @@ stan_config = {
     "save_warmup": save_warmup
 }
 
-# fit configurations passed to run_model()
+# fit configuration
 fit_config = {
     "variable": variable,
     "anom_flag" : anom_flag,
@@ -193,24 +196,23 @@ file_config = {
     "q_level": q_level
 }
 
-########################
-# loop over grid cells
-########################
-
 # create datasets
 if new_experiment==True:
     init_output_ds(ds_pred, ds_obs, cv_start_years, variable, q_level, file_config)
     create_parameter_file(fit_config["param_file"], ds_pred, cv_start_years, n_parameters=len(model_config["par_names"]))
+    
+# ---------------------
+# loop over grid cells
+# ---------------------
 
-# adjust fit and model configurations to quantile
 for icell in tqdm(range(cell_min,cell_max)):
 
     # select grid cell data
     data = df[df.group==icell+1]
     
-    ##########################
-    # Calculate cross-validation
-    ##########################
+    # -------------------------
+    # Perform cross-validation
+    # -------------------------
 
     os.makedirs("tmp",exist_ok=True)
     
@@ -230,7 +232,7 @@ for icell in tqdm(range(cell_min,cell_max)):
 
     shutil.rmtree("tmp")
 
-    # store all score values
+    # store score values
     preds_cal = np.zeros((len(cv_start_years), len(ds_pred.time)))
     preds_clim = np.zeros((len(cv_start_years), len(ds_pred.time)))
     preds_raw = np.zeros((len(cv_start_years), len(ds_pred.time))) 
@@ -242,9 +244,9 @@ for icell in tqdm(range(cell_min,cell_max)):
         preds_raw[i,:] = CV_folds[i]["fc_raw"]
         obs_veri[i,:] = CV_folds[i]["obs_veri"]
 
-    ########################
-    # write output to files
-    ########################
+    # ----------------------
+    # write output to file
+    # ----------------------
     
     ilon = lon_i_grid[icell]
     ilat = lat_i_grid[icell]

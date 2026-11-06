@@ -23,9 +23,9 @@ CV_configurations
 - cv_bl: block length for methods 'ferro' and 'bayes'
 '''
 
-#~~~~~~~~~~~~~~~~~~~~~~
+# ---------------
 # Load libraries
-#~~~~~~~~~~~~~~~~~~~~~~
+# ---------------
 
 # standard libraries
 import os
