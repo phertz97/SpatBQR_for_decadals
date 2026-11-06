@@ -1,14 +1,14 @@
 ########################################################################################################
 # Author: Philipp Ertz.
-# Last edited: Jul. 23, 2026
+# Last edited: Nov. 6, 2026
 #
 # Operational processing script for NGR-dist on full training data, using cv-method "ferro".
-# The predictions and observations are read only grid cell wise.
+# The predictions and observations are read grid cell wise.
 # 
 # Call script:Rscript NGR-dist_grid_cell_wise_full_ts_batch.r cmin cmax run.new (int, int, bool)
 ########################################################################################################
 
-source("R/NGR-dist_testing_functions.r")
+source("R/NGR-dist_functions.r")
 source("R/utils.r")
 library("abind")
 
@@ -26,6 +26,7 @@ decadals <- "1960:2010" # maximum: 1960:2010
 period_train <- "1961:1990" # period is only used for training
 period_ref <- "1961:1990" # reference period for climatology
 q.levels <- c(0.5,0.75,0.99)
+mon <- 7
 
 # anomalies
 anom_flag <- TRUE
