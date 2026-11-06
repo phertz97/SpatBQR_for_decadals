@@ -1,5 +1,6 @@
 '''
-Performs the spatial interpolation for SpatBQR, looped over all cv-iterations and all spatial subsets.
+Performs the spatial interpolation for SpatBQR, looped over all cv-iterations
+and all spatial subsets.
 
 Author: Philipp Ertz
 
@@ -14,6 +15,9 @@ Settings:
 Kriging settings:
 - sample True/False
 '''
+# ---------------
+# Load libraries
+# ---------------
 
 # technical packages
 from tqdm import tqdm
@@ -30,15 +34,22 @@ from src.cross_validation import get_valid_cv_iterations
 from src.data_preparation import get_grid_information
 from src.SBQR_kriging_functions import krig_parameter, haversine_distance, draw_cond_GRF_it
 
-# Experiment run related config
-model_name = "SpatBQR"
-exp_name = "ferro"
-q_level = 0.75
-subset = 0
-fit_monthly = True
+#------------------------------------------------------------------------------
+# Experiment run configurations
+#------------------------------------------------------------------------------
 
-# Cross validation related config
-cv_method = "ferro"
+model_name = "SpatBQR"
+variable = "tasmax"
+q_level = 0.75
+subset = 0 # select from 0-5
+cv_method = "ferro" # chose from 'ferro', 'oos', 'bayes'
+start_idx = 0
+end_idx = 41
+fit_monthly = True # whether to pool all days of one month
+exp_name = "ferro" # run name that appears in the file name
+
+# Cross validation related configuration
+ncell_train = 110
 cv_bl = 10
 train_period = "1961:1990"
 cv_config = {
@@ -57,11 +68,9 @@ nwarmup = {
     0.99:200
 }
 
-# from where to read fit results and write interpolated fits
+# paths for output
 out_dir = Path("results/")
 fit_dir = out_dir/f"SpatBQR/q{q_level*100:.0f}/model_fits/"
-
-# preparations
 if fit_monthly==True:
     file_tag = "_monthly"
 else:
@@ -71,12 +80,11 @@ else:
 # Read grid data
 # -----------------------------------------------------------------------------
 
-# Specify filenames for predictions and observations
-prediction_file = Path("data/tasmax_day_MPI-ESM1-2-LR_dcppA-hindcast_sy_1961-2010_ly_1-10_july_europe.nc")
-observation_file = Path("data/tasmax_day_reanalysis_era5_19600101-20201231_july_regridded_t63.nc") # is global
+# filenames for predictions and observations
+prediction_file = "./data/tasmax_day_MPI-ESM1-2-LR_dcppA-hindcast_sy_1961-2010_ly_1-10_july_europe.nc" # only europe
+observation_file = "./data/tasmax_day_reanalysis_era5_19600101-20201231_july_regridded_t63.nc" # is global
 
-# not so flexible model parameters
-ncell_train = 110
+
 
 # Read prediction/observation files
 ds_pred, ds_obs = read_data(prediction_file, observation_file)
@@ -97,12 +105,12 @@ icell_train = CV_train.copy()[:,subset]
 icell_train.sort()
 icell_veri = np.setdiff1d(np.arange(ncell), icell_train)
 
-# get coordinates for training grid cells
+# coordinates for training grid cells
 lon_train = lon_grid.flatten()[icell_train]
 lat_train = lat_grid.flatten()[icell_train]
 coords = np.column_stack((lon_train,lat_train))
 
-# calculate coordinate for interpoalation grid cells
+# coordinates for interpoalated grid cells
 lon_veri = lon_grid.flatten()[icell_veri]
 lat_veri = lat_grid.flatten()[icell_veri]
 coords_veri = np.column_stack((lon_veri,lat_veri))
@@ -124,12 +132,12 @@ obs_year = init_long + lead_year
 cv_start_years = get_valid_cv_iterations(init_long, obs_year, **cv_config)
 
 # -----------------------------------------------------------------------------
-# Run script for all cross-validation iterations
+# Perform cross-validation over hindcast start years
 # -----------------------------------------------------------------------------
 
 for cv_idx in cv_start_years:
 
-    # Load fit
+    # load fit
     fit_file = fit_dir/f"{model_name}_{exp_name}_fit_q{q_level*100:.0f}_tasmax_subset_{subset+1}_sy_{cv_idx}{file_tag}.csv"
     fit = pd.read_csv(fit_file)[nwarmup[q_level]:].reset_index(drop=True)
 

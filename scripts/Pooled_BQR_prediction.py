@@ -78,7 +78,6 @@ LSF_file = "./data/sftlf_fx_MPI-ESM1-2-LR_esm-hist_r1i1p1f1_gn.nc" # is global
 # model parameters
 num_warmup = 200
 ly_pol_degree = 3
-nday_per_month = 31
 model_config = {
     "ly_pol_degree": ly_pol_degree,
     "ncoef_per_pred": 4,
@@ -88,7 +87,6 @@ model_config = {
 # experiment configurations
 train_period = "1961:1990"
 cv_bl = 10
-nday_per_month = 31
 
 # prepare cross-validation
 cv_config = {
@@ -151,7 +149,7 @@ obs_year = init_long + lead_year
 cv_start_years = get_valid_cv_iterations(init_long, obs_year, **cv_config)
 
 # -----------------------------------------------------------------------------
-# Perform cross-validation in time
+# Perform cross-validation over hindcast start years
 # -----------------------------------------------------------------------------
 
 # create dataset to store results
@@ -164,7 +162,7 @@ varname = f"{variable}_q{str(int(q_level*100)).zfill(2)}" # q01 - q99
 # perform cross-validation over start years:
 for istart, time_cv_idx in enumerate(cv_start_years):
     
-    # Read fit data
+    # read fit data
     fit_file = fit_dir/f"{model_name}_{exp_name}_fit_q{q_level*100:.0f}_tasmax_subset_{subset+1}_sy_{cv_start_years[time_cv_idx]}{file_tag}.csv"
     fit = pd.read_csv(fit_file).loc[num_warmup:].reset_index(drop=True)
     

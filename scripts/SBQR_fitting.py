@@ -3,6 +3,8 @@ Fits the final Spatial Bayesian Quantile Regression Model for cross-validation
 iterations. Spatial subset, quantile and further model specifications are
 selected under 'Experiment run configurations'.
 
+Author: Philipp Ertz
+
 Settings:
 - subset: spatial fold to use
 - cv_method
@@ -24,6 +26,10 @@ Sampler configurations:
 CV_configurations
 - cv_bl: block length for methods 'ferro' and 'bayes'
 '''
+
+# ---------------
+# Load libraries
+# ---------------
 
 # standard libraries
 import os
@@ -80,28 +86,28 @@ if fit_monthly==True:
 else:
     file_tag = ""
 
-# Specify filenames for predictions and observations
-prediction_file = "data/tasmax_day_MPI-ESM1-2-LR_dcppA-hindcast_sy_1961-2010_ly_1-10_july_europe.nc" # only europe
-observation_file = "data/tasmax_day_reanalysis_era5_19600101-20201231_july_regridded_t63.nc" # is global
+# filenames for predictions and observations
+prediction_file = "./data/tasmax_day_MPI-ESM1-2-LR_dcppA-hindcast_sy_1961-2010_ly_1-10_july_europe.nc" # only europe
+observation_file = "./data/tasmax_day_reanalysis_era5_19600101-20201231_july_regridded_t63.nc" # is global
 
-# Specify filename(s) for further covariate(s)
-LSF_file = "data/sftlf_fx_MPI-ESM1-2-LR_esm-hist_r1i1p1f1_gn.nc" # is global
+# filename(s) for further covariate(s)
+LSF_file = "./data/sftlf_fx_MPI-ESM1-2-LR_esm-hist_r1i1p1f1_gn.nc" # is global
 
-# Flexible model parameters
-ncell_train = 110
-
-# Fixed model parameters
+# model parameters
+ncell_train = 110 # number of random selected grid cells for training
 ly_pol_degree = 3
-nday_per_month = 31
+ncoef_per_pred = 4
 model_config = {
     "ly_pol_degree": ly_pol_degree,
     "ncoef_per_pred": 4,
     "incl_mean": incl_mean
 }
 
-# prepare cross-validation
-train_period = "1961:1990" # only required for cv-method 'oos'
+# experiment configurations
+train_period = "1961:1990"
 cv_bl = 10
+
+# prepare cross-validation
 cv_config = {
     "training_period":train_period,
     "method":cv_method,
@@ -112,15 +118,15 @@ cv_config = {
 # Read data
 # -----------------------------------------------------------------------------
 
-# Read prediction/observation files
+# read prediction/observation files
 ds_pred, ds_obs = read_data(prediction_file, observation_file)
 grid_config = get_grid_information(ds_pred)
 
-# Read spatial covariate data (Land-fraction)
+# read spatial covariate data (Land-fraction)
 ds_lsf = xr.open_dataset(LSF_file)
 ds_lsf = crop_ds(ds_lsf, ds_pred)
 
-# Smooth the predictor field for land sea fraction (9 grid cell neighborhood mean)
+# smooth land sea fraction (9 grid cell neighborhood mean)
 LSF_field = ds_lsf.copy().sftlf.values
 LSF_smooth = np.zeros_like(LSF_field)
 nlon = grid_config["nlon"]
@@ -161,7 +167,7 @@ icell_train.sort()
 # select sdata for subset
 df_train = df[df.group.isin(icell_train)].reset_index(drop=True)
 
-# reshift group column (for grid-cell alignment to coordinates in Stan)
+# shift group column by 1 (for alignment with Stan)
 cell_map = pd.Series(np.arange(ncell_train)+1, index=np.unique(df_train.group))
 df_train.loc[:,"group"] = df_train["group"].map(cell_map)
 
@@ -181,7 +187,7 @@ obs_year = init_long + lead_year
 cv_start_years = get_valid_cv_iterations(init_long, obs_year, **cv_config)
 
 # -----------------------------------------------------------------------------
-# Perform cross-validation in time
+# Perform cross-validation over hindcast start years
 # -----------------------------------------------------------------------------
 
 for time_cv_idx in cv_start_years[start_idx:end_idx]:
@@ -227,12 +233,11 @@ for time_cv_idx in cv_start_years[start_idx:end_idx]:
     X = prepare_pred_matrix(X_train, **model_config)
     ncoef = X.shape[1]
     print(f"Number of coefficients: {ncoef}")
-    
-    # -------------------------------------------------------------------------
-    # Define priors and initialization for Stan
-    # -------------------------------------------------------------------------
-    
     print(f"Running cv-round {time_cv_idx} for experiment {exp_name}...")
+    
+    # -------------------------------------------------------------------------
+    # Define sampler initialization for Stan
+    # -------------------------------------------------------------------------
 
     # Initialization for sampler
     init0 = {
@@ -252,7 +257,7 @@ for time_cv_idx in cv_start_years[start_idx:end_idx]:
     # Fit model
     # -------------------------------------------------------------------------
 
-    # Data for stan model
+    # data for stan model
     SBQR_data = {
         "N":X_train.shape[0], 
         "M":ncell_train,

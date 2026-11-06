@@ -85,7 +85,7 @@ else:
 prediction_file = "./data/tasmax_day_MPI-ESM1-2-LR_dcppA-hindcast_sy_1961-2010_ly_1-10_july_europe.nc" # only europe
 observation_file = "./data/tasmax_day_reanalysis_era5_19600101-20201231_july_regridded_t63.nc" # is global
 
-# Sfilename(s) for further covariate(s)
+# filename(s) for further covariate(s)
 LSF_file = "./data/sftlf_fx_MPI-ESM1-2-LR_esm-hist_r1i1p1f1_gn.nc" # is global
 
 # model parameters
@@ -101,7 +101,6 @@ model_config = {
 # experiment configurations
 train_period = "1961:1990"
 cv_bl = 10
-nday_per_month = 31
 
 # prepare cross-validation
 cv_config = {
@@ -182,7 +181,9 @@ obs_year = init_long + lead_year
 # find valid time CV-folds
 cv_start_years = get_valid_cv_iterations(init_long, obs_year, **cv_config)
 
-# perform cross-validation over start years
+# -----------------------------------------------------------------------------
+# Perform cross-validation over hindcast start years
+# -----------------------------------------------------------------------------
 for time_cv_idx in cv_start_years[start_idx:end_idx]:
 
     # -------------------------------------------------------------------------
