@@ -5,7 +5,7 @@
 # Operational processing script for NGR-dist on full training data, using cv-method "ferro".
 # The predictions and observations are read grid cell wise.
 # 
-# Call script:Rscript NGR-dist_grid_cell_wise_full_ts_batch.r cmin cmax run.new (int, int, bool)
+# Call script: Rscript NGR-dist_grid_cell_wise_full_ts_batch.r cmin cmax run.new (int, int, bool)
 ########################################################################################################
 
 source("R/NGR-dist_functions.r")
@@ -21,10 +21,10 @@ cmin <- args[1]
 cmax <- args[2]
 run.new <- args[3]
 
-variable <- "tasmax" # "tasmax"
-decadals <- "1960:2010" # maximum: 1960:2010
-period_train <- "1961:1990" # period is only used for training
-period_ref <- "1961:1990" # reference period for climatology
+variable <- "tasmax" 
+decadals <- "1960:2010" 
+period_train <- "1961:1990" 
+period_ref <- "1961:1990"
 q.levels <- c(0.5,0.75,0.99)
 mon <- 7
 
@@ -37,7 +37,7 @@ anom_flag <- TRUE
 
 mod_name <- "NGR-dist"
 
-# polynomial degree of drift and trend polynomial (predictors as in standard DeFoReSt)
+# polynomial degree of drift and trend polynomial
 pol_degr <- 3
 trend_degr <- 0
 
@@ -45,9 +45,9 @@ trend_degr <- 0
 # Cross-validation related configuration
 #########################################
 
-cv_method <- "ferro" # "oos" or "petal" or "ferro"
+cv_method <- "ferro" # "oos", "petal" or "ferro"
 cv_bl <- 10 # blocklength
-ncores <- 6 # number of cores for parallel processing #ncores = 1 -> sequential processing, only first CV-iteration per grid cell, fits storesd
+ncores <- 6 # number of cores for parallel processing. If ncores = 1 -> sequential processingly
 save_fits <- ncores==1
 fit_monthly <- TRUE
 if (fit_monthly==TRUE){
@@ -68,7 +68,7 @@ nday_per_month <- 31
 nu.i <- 0.05
 mx.i <- 500
 dist <- "gaussian"
-frml.i <- as.formula(paste('obs~fcst*poly(lead,degree=pol_degr)|spread*poly(lead,degree=pol_degr)', sep="")) # !!!Trend removed!!!
+frml.i <- as.formula(paste('obs~fcst*poly(lead,degree=pol_degr)|spread*poly(lead,degree=pol_degr)', sep=""))
 
 #######################
 # parse configurations
@@ -77,19 +77,14 @@ frml.i <- as.formula(paste('obs~fcst*poly(lead,degree=pol_degr)|spread*poly(lead
 obs_file <- "data/tasmax_day_reanalysis_era5_19600101-20201231_july_regridded_t63.nc"
 pred_file <- "data/tasmax_day_MPI-ESM1-2-LR_dcppA-hindcast_sy_1961-2010_ly_1-10_july_europe.nc"
 
-# parse model parameter configuration # pretty sure, I won't need this
-ncoef_per_pred <- (pol_degr+1)*(trend_degr + 1)
-n_pred <- 4 # intercept and mean for mu, intercept and spread for scale
-ncoef <- ncoef_per_pred * n_pred
-
 #####################################
 # Read data and align them spatially
 #####################################
 
-# Observation data
+# observation data
 obs_nc <- nc_open(obs_file)
 
-# Prediction data
+# prediction data
 fc_nc <- nc_open(pred_file)
 
 # check dimensions of prediction data
@@ -98,29 +93,29 @@ target_order <- c("ensemble","start_year","time","lat","lon")
 perm <- match(target_order, dim_names)
 ndims = length(dim_names)
 
-# Coordinate axes
+# coordinate axes
 lon_obs <- ncvar_get(obs_nc, "lon") %% 360
 lat_obs <- ncvar_get(obs_nc, "lat")
 lon_fc  <- ncvar_get(fc_nc, "lon") %% 360
 lat_fc  <- ncvar_get(fc_nc, "lat")
 
-# get tolerance
+# tolerance
 lat_diff <- abs(diff(lat_obs))
 eps_lat  <- if (length(lat_diff)) median(lat_diff) / 2 else 1e-6
 
-# Check longitude (Wrap around 0°)
+# check longitude (wrap around 0°)
 d_lon <- diff(range(lon_fc))
-if (d_lon > 180) {  # Section crosses 0°
+if (d_lon > 180) {  # section crosses 0°
   lon_sel <- lon_obs >= min(lon_fc[lon_fc > 180]) | lon_obs <= max(lon_fc[lon_fc <= 180])
 } else {
   lon_sel <- lon_obs >= min(lon_fc) & lon_obs <= max(lon_fc)
 }
 lat_sel <- lat_obs >= min(lat_fc)-eps_lat & lat_obs <= max(lat_fc)+eps_lat
 
-# Crop
+# crop
 obs_crop <- ncvar_get(obs_nc, variable)[lon_sel, lat_sel, ]
 
-# Check dimensions
+# check dimensions
 if (length(lon_fc) != sum(lon_sel)){
     stop("Longitude vectors of prediction and observation files do not match. Please verify input.")
 }
@@ -128,13 +123,13 @@ if (length(lat_fc) != sum(lat_sel)){
     stop("Latitude vectors of prediction and observation files do not match. Please verify input.")
 }
 
-# Parse grid information
+# parse grid information
 nlon <- length(lon_fc)
 nlat <- length(lat_fc)
 ncell <- nlon*nlat
 
-# Lon lat index grid (for indexing)
-idx_grid <- expand.grid(lat = 1:nlat, lon = 1:nlon) # I want lat to increase first
+# lon lat index grid (for indexing)
+idx_grid <- expand.grid(lat = 1:nlat, lon = 1:nlon) # latitude increases first
 lon_i_grid <- idx_grid["lon"] # latitude increases first
 lat_i_grid <- idx_grid["lat"]
 
@@ -186,7 +181,7 @@ lead.year <- ncvar_get(fc_nc, "lead_year")[,sy.idx,1] +1
 # Select month from files with monthly resolution
 ##################################################
 
-# obtain the rest of the dimensions, independent of grid
+# obtain rest of dimensions, independent of grid
 nens <- fc_nc$dim$ensemble$len
 fc_len <- fc_nc$dim$time$len # length of individual forecast length
 ndata_cell <- fc_len*nstart
@@ -202,13 +197,14 @@ obs.year <- obs.year[obs.time.idx]
 # collect configurations in lists
 cv_config <- list()
 model_config <- list()
+fit_config <- list()
 
-# construct configuration for cross-validation
+# configuration for cross-validation
 cv_config$method <- cv_method
 cv_config$block_length <- cv_bl
 cv_config$training_period <- period_train
 
-# construct configurations to pass to fit_model()
+# configuration for fit_model()
 model_config$mod_name <- mod_name # model name
 model_config$pol_degr <- pol_degr # maximal polynomial degree of tau-dependeny
 model_config$mx <- mx.i # maximum number of iterations
@@ -216,14 +212,13 @@ model_config$nu <- nu.i # learning rate
 model_config$frml <- frml.i # formula
 model_config$dist <- dist # distribution model
 
-# configurations for fit round
-fit_config <- list() # basic lookup dictionary for stuff
+# configurations for fit
 fit_config$anom_flag <- anom_flag
 fit_config$output_dir <- paste0("results/NGR-dist")
 fit_config$cv_method <- cv_method
 fit_config$save_fits <- save_fits
 
-print(paste0(mod_name, ", ncoef=", ncoef))
+print(paste0("Fitting ", mod_name, "..."))
 
 ##############################
 # find valid CV-iterations
@@ -260,7 +255,7 @@ if (run.new==TRUE){
     nens <- nens * nday_per_month
     quantile_dim <- ncdim_def("quantile", "", vals = q.levels, longname = "quantile")
 
-    # ----- Define dimensions -----
+    # ----- define dimensions -----
     #member_dim <- ncdim_def("member", "", vals = 1:nens, longname = "ensemble member")
     init_dim   <- ncdim_def("init", "year", vals = as.integer(start.year.v[valid_folds]))
     time_dim   <- ncdim_def("time", "days", vals = (1:fc_len))
@@ -269,7 +264,7 @@ if (run.new==TRUE){
     lon.var.vals <- ifelse(lon_fc>180,lon_fc-360,lon_fc)
     lon_dim    <- ncdim_def("lon", "degrees_east", vals = lon.var.vals)
 
-    # ----- Define main variable -----
+    # ----- define main variable -----
     tasmax_def <- ncvar_def(
         name = "tasmax",
         units = "K",
@@ -278,7 +273,7 @@ if (run.new==TRUE){
         prec = "float"
     )
 
-    # ----- Define additional coordinate variables -----
+    # ----- define additional coordinate variables -----
     time_abs_def <- ncvar_def(
     name = "time_absolute",
     units = "days since 1970-01-01",
@@ -297,13 +292,13 @@ if (run.new==TRUE){
     prec = "double"
     )
 
-    # ----- Create the file -----
+    # ----- create file -----
     nc <- nc_create(file=out.file, vars = list(tasmax_def, time_abs_def, lead_year_def))
     preds.calibrated <- array(NA, c(nens, nfolds, fc_len, nlat, nlon))
 
 } else {
 
-    # ----- Load existing file -----
+    # ----- load existing file -----
     nc <- nc_open(file=out.file, write=TRUE)
     preds.calibrated <- ncvar_get(nc, "tasmax")
 
@@ -317,21 +312,20 @@ if (run.new==TRUE){
 
 nc_close( nc )
 
-##########################
-# Loop over all grid cells
-##########################
+###########################################
+# Start model fitting loop over grid cells
+###########################################
 
-# cell and time series selection inside grid-cell loop
 for (icell in cmin:cmax){
 
     ilon <-  idx_grid$lon[icell]
     ilat <- idx_grid$lat[icell]
 
-    # select observation data for grid cell
+    # observation data for grid cell
     ds_obs <- nc_sel_nearest(obs_nc, variable, lon_fc[ilon], lat_fc[ilat])$value
     ds_obs <- ds_obs[obs.time.idx] # do not forget to crop here
 
-    # select prediction data for grid cell. File comes as [NTIME,NLON,NLAT,NENS,NSTART]
+    # prediction data for grid cell. File comes as [NTIME,NLON,NLAT,NENS,NSTART]
     ds_fc <- aperm(
                 ncvar_get(
                     fc_nc,
@@ -342,7 +336,7 @@ for (icell in cmin:cmax){
                 c(3,2,1)
                 )
 
-    # only take valid start years
+    # take only valid start years
     ds_fc <- ds_fc[,sy.idx,]
 
     # calculate ensemble mean and spread
@@ -417,7 +411,7 @@ for (icell in cmin:cmax){
                           .packages=c("crch") ) %dopar% {
 
             tryCatch({
-                # eigentliche Arbeit
+                # actual work
                     fit_function(iter = ifold,
                       data_train = data,
                       data_pred = data,
@@ -480,7 +474,7 @@ for (icell in cmin:cmax){
 }
 
 
-# ----- Write data -----
+# ----- write data -----
 
 time_abs <- get_absolute_time(start.year.v[valid_folds], time_dim$vals,mon)$time_absolute
 time_abs_matrix <- matrix(as.Date(time_abs, origin="1970-01-01"),c(nfolds,fc_len), byrow=T)
@@ -488,9 +482,9 @@ time_abs_matrix <- matrix(as.Date(time_abs, origin="1970-01-01"),c(nfolds,fc_len
 nc <- nc_open(out.file, write=TRUE)
 ncvar_put(nc, "time_absolute", time_abs_matrix)
 
-# Global attributes
+# global attributes
 ncatt_put(nc, 0, "title", "Example NetCDF with ensemble dimension")
 ncatt_put(nc, 0, "history", paste("Created on", Sys.time()))
 
-# Close file
+# close file
 nc_close( nc )

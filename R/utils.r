@@ -52,7 +52,7 @@ nc_sel_nearest <- function(nc, varname, lon_target, lat_target){
     lons <- ncvar_get(nc, "lon")
     lats <- ncvar_get(nc, "lat")
     
-    # adapt longitudes if necessary (conversion to -180..180)
+    # adapt longitudes if necessary (conversion to [-180:180])
     if (any(lons < 0) & lon_target > 180) {
         lon_target <- lon_target - 360
     }
@@ -97,7 +97,7 @@ get_absolute_time <- function(init_years, time_index, month=7) {
         as.Date(sprintf("%d-%02d-01", init_years[1], month))
     )
 
-    # Create a matrix for absolute times
+    # create a matrix for absolute times
     abs_time <- matrix(NA, nrow = length(init_years), ncol = length(time_index))
 
     for (i in seq_along(init_years)) {
@@ -116,14 +116,9 @@ get_absolute_time <- function(init_years, time_index, month=7) {
 
     }
 
-    # Optional: return as data.frame for clarity
+    # optional: return as data.frame for clarity
     df <- expand.grid(init = init_years, time = time_index)
     df$time_absolute <- as.vector(t(abs_time))
 
     return(df)
-}
-
-normalize_lon <- function(lon) {
-  lon[lon < 0] <- lon[lon < 0] + 360
-  return(lon)
 }

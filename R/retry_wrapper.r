@@ -2,7 +2,7 @@
 # Author: Philipp Ertz, March 2026
 #
 # Function wraps another function for error handling. If the execution of the wrapped
-# function fails, up to 10 new attempts are made. Only wrap functions, that seem to
+# function fails, up to 10 new attempts are made. Wrap functions that seem to
 # fail randomly for safer execution.
 ######################################################################################
 

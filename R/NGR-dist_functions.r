@@ -10,7 +10,7 @@ source("R/utils.r")
 
 prepare_CV <- function(data,iter,...){
 
-    # iter is supposed to run from 1:nstart (R-convention)
+    # iter runs from 1:nstart (R-convention)
     if (iter==0){
         return(list(cali=NULL, veri=NULL))
     }
@@ -23,15 +23,15 @@ prepare_CV <- function(data,iter,...){
     method <- as.character(cv_config$method)
 
     # extract necessary data information
-    sy_start <- min(data$start_year) # needed for method
+    sy_start <- min(data$start_year)
     nstart <- length(levels(as.factor(data$start_year)))
-    data$start_year <- data$start_year-sy_start # shift start_year to 0
+    data$start_year <- data$start_year-sy_start
 
     if (iter> max(data$start_year)-sy_start){
         list(cali=NULL,veri=NULL)
     }
 
-    # split data into training and verification data sets, according to different methods
+    # split data into training and verification data sets
     if (method=="petal"){
         
         if (!"block_length" %in% names (cv_config)){
