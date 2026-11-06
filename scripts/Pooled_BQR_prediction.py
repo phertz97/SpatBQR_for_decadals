@@ -58,7 +58,7 @@ fit_monthly = True # whether to pool all days of one month
 incl_mean = True # whether to use the ensemble mean predictor
 exp_name = "ferro" # run name that appears in the file name
 
-# where to store the fit results
+# output paths for fit and predictions
 out_dir = Path(f"results/")
 fit_dir = out_dir/f"{model_name}/q{q_level*100:.0f}/model_fits/"
 pred_dir = out_dir/f"{model_name}/q{q_level*100:.0f}/predictions/"
@@ -68,14 +68,14 @@ if fit_monthly==True:
 else:
     file_tag = ""
 
-# Specify filenames for predictions and observations
+# filenames for predictions and observations
 prediction_file = "./data/tasmax_day_MPI-ESM1-2-LR_dcppA-hindcast_sy_1961-2010_ly_1-10_july_europe.nc" # only europe
 observation_file = "./data/tasmax_day_reanalysis_era5_19600101-20201231_july_regridded_t63.nc" # is global
 
-# Specify filename(s) for further covariate(s)
+# Sfilename(s) for further covariate(s)
 LSF_file = "./data/sftlf_fx_MPI-ESM1-2-LR_esm-hist_r1i1p1f1_gn.nc" # is global
 
-# Fixed model parameters
+# model parameters
 num_warmup = 200
 ly_pol_degree = 3
 nday_per_month = 31
@@ -85,37 +85,34 @@ model_config = {
     "incl_mean": incl_mean
 }
 
-# prepare cross-validation
-train_period = "1961:1990" # only required for cv-method 'oos'
+# experiment configurations
+train_period = "1961:1990"
 cv_bl = 10
+nday_per_month = 31
+
+# prepare cross-validation
 cv_config = {
     "training_period":train_period,
     "method":cv_method,
     "block_length": cv_bl
 }
 
-# map model name to required input version number for prediction function
-version_map = { 
-    "Pooled_BQR":"nonspatial",
-    "SpatBQR":"v2.1",
-    "SpatBQR_GRF_only":"GRF_only"
-    
-}
-pred_version = version_map[model_name]
+# prediction type for predict_model()
+pred_version = "nonspatial"
 
 # -----------------------------------------------------------------------------
 # Read data
 # -----------------------------------------------------------------------------
 
-# Read prediction/observation files
+# read prediction/observation files
 ds_pred, ds_obs = read_data(prediction_file, observation_file)
 grid_config = get_grid_information(ds_pred)
 
-# Read spatial covariate data (Land-fraction)
+# read spatial covariate data (Land-fraction)
 ds_lsf = xr.open_dataset(LSF_file)
 ds_lsf = crop_ds(ds_lsf, ds_pred)
 
-# Smooth the predictor field for land sea fraction (9 grid cell neighborhood mean)
+# smooth land sea fraction (9 grid cell neighborhood mean)
 LSF_field = ds_lsf.copy().sftlf.values
 LSF_smooth = np.zeros_like(LSF_field)
 nlon = grid_config["nlon"]
@@ -160,10 +157,11 @@ cv_start_years = get_valid_cv_iterations(init_long, obs_year, **cv_config)
 # create dataset to store results
 ds_out = create_nc(ds_pred, cv_start_years)
 
-# initialize prediction array for storing
+# initialize prediction array for storing output
 q_pred_field = create_DataArray(variable, q_level, cv_start_years, ds_pred)
 varname = f"{variable}_q{str(int(q_level*100)).zfill(2)}" # q01 - q99
 
+# perform cross-validation over start years:
 for istart, time_cv_idx in enumerate(cv_start_years):
     
     # Read fit data
@@ -184,7 +182,7 @@ for istart, time_cv_idx in enumerate(cv_start_years):
         version = pred_version
     )
 
-    # assign training location predictions
+    # assign predictions to grid
     lon_i_grid = grid_config["lon_i_grid"]
     lat_i_grid = grid_config["lat_i_grid"]
     for ic in range(grid_config["ncell"]):
@@ -194,13 +192,13 @@ for istart, time_cv_idx in enumerate(cv_start_years):
         loc_preds = qpred.iloc[np.where(qpred.group==ic+1)[0]].RQ.values
         q_pred_field[istart,:,ilat,ilon] = loc_preds
 
-# save predictions
+# store predictions
 ds_out[varname] = q_pred_field
 ds_out[varname].attrs["units"] = ds_pred[variable].attrs["units"]
 long_name_orig = ds_pred[variable].attrs["long_name"]
 ds_out[varname].attrs["long_name"] = f"{int(q_level*100)}th percentile of {long_name_orig}"
 
-# Dataset-Attributes
+# dataset-attributes
 ds_out.attrs.update({
     'Conventions': 'CF-1.8',
     'title': f'{model_name} predictions for the {q_level:.2f}-quantile of {variable}',

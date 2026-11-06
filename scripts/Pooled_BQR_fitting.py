@@ -23,6 +23,10 @@ CV_configurations
 - cv_bl: block length for methods 'ferro' and 'bayes'
 '''
 
+#~~~~~~~~~~~~~~~~~~~~~~
+# Load libraries
+#~~~~~~~~~~~~~~~~~~~~~~
+
 # standard libraries
 import os
 from tqdm import tqdm
@@ -54,21 +58,21 @@ model_name = "Pooled_BQR"
 variable = "tasmax"
 q_level = 0.75
 subset = 0 # select from 0-5
-cv_method = "ferro" # chose from 'ferro', 'oos', 'bayes'
+cv_method = "ferro" # chose from 'ferro', 'oos' or 'bayes'
 start_idx = 0
 end_idx = 41
 fit_monthly = True # whether to pool all days of one month
-incl_mean = True # whether to use the ensemble mean predictor
+incl_mean = True # whether to use ensemble mean as predictor
 exp_name = "ferro" # run name that appears in the file name
 
 # load stan model
 stan_file = "models/Pooled_BQR.stan"
-num_chains = 1 # choose freely
-num_samples = 100 # original value 250
-num_warmup = 200 # oringal value: 200
+num_chains = 1
+num_samples = 100
+num_warmup = 200
 save_warmup = True
 
-# where to store the fit results
+# output paths for fit results
 out_dir = Path(f"results/")
 fit_dir = out_dir/f"{model_name}/q{q_level*100:.0f}/model_fits/"
 os.makedirs(fit_dir, exist_ok=True)
@@ -77,17 +81,15 @@ if fit_monthly==True:
 else:
     file_tag = ""
 
-# Specify filenames for predictions and observations
+# filenames for predictions and observations
 prediction_file = "./data/tasmax_day_MPI-ESM1-2-LR_dcppA-hindcast_sy_1961-2010_ly_1-10_july_europe.nc" # only europe
 observation_file = "./data/tasmax_day_reanalysis_era5_19600101-20201231_july_regridded_t63.nc" # is global
 
-# Specify filename(s) for further covariate(s)
+# Sfilename(s) for further covariate(s)
 LSF_file = "./data/sftlf_fx_MPI-ESM1-2-LR_esm-hist_r1i1p1f1_gn.nc" # is global
 
-# Flexible model parameters
-ncell_train = 110
-
-# Fixed model parameters
+# model parameters
+ncell_train = 110 # number of random selected grid cells for training
 ly_pol_degree = 3
 ncoef_per_pred = 4
 model_config = {
@@ -96,7 +98,7 @@ model_config = {
     "incl_mean": incl_mean
 }
 
-# Experiment configurations
+# experiment configurations
 train_period = "1961:1990"
 cv_bl = 10
 nday_per_month = 31
@@ -112,15 +114,15 @@ cv_config = {
 # Read data
 # -----------------------------------------------------------------------------
 
-# Read prediction/observation files
+# read prediction/observation files
 ds_pred, ds_obs = read_data(prediction_file, observation_file)
 grid_config = get_grid_information(ds_pred)
 
-# Read spatial covariate data (Land-fraction)
+# read spatial covariate data (Land-fraction)
 ds_lsf = xr.open_dataset(LSF_file)
 ds_lsf = crop_ds(ds_lsf, ds_pred)
 
-# Smooth the predictor field for land sea fraction (9 grid cell neighborhood mean)
+# smooth land sea fraction (9 grid cell neighborhood mean)
 LSF_field = ds_lsf.copy().sftlf.values
 LSF_smooth = np.zeros_like(LSF_field)
 nlon = grid_config["nlon"]
@@ -158,10 +160,10 @@ CV_train = CV_train.reshape(ncell_train, nfold)
 icell_train = CV_train[:,subset]
 icell_train.sort()
 
-# select sdata for subset
+# select data for spatialsubset
 df_train = df[df.group.isin(icell_train)].reset_index(drop=True)
 
-# reshift group column (for grid-cell alignment to coordinates in Stan)
+# shift group column by 1 (for alignment with Stan)
 cell_map = pd.Series(np.arange(ncell_train)+1, index=np.unique(df_train.group))
 df_train.loc[:,"group"] = df_train["group"].map(cell_map)
 
@@ -177,13 +179,10 @@ init_long = np.repeat(init,len(ds_pred.time))
 lead_year = ds_pred.lead_year.isel(ensemble=0).values.flatten() +1
 obs_year = init_long + lead_year
 
-# find calid time CV-folds
+# find valid time CV-folds
 cv_start_years = get_valid_cv_iterations(init_long, obs_year, **cv_config)
 
-# -----------------------------------------------------------------------------
-# Prepare training and verification data
-# ----------------------------------------------------------------------------- 
-
+# perform cross-validation over start years
 for time_cv_idx in cv_start_years[start_idx:end_idx]:
 
     # -------------------------------------------------------------------------
@@ -227,14 +226,12 @@ for time_cv_idx in cv_start_years[start_idx:end_idx]:
     X = prepare_pred_matrix(X_train, **model_config)
     ncoef = X.shape[1]
     print(f"Number of coefficients: {ncoef}")
-    
-    # -------------------------------------------------------------------------
-    # Define priors and initialization for Stan
-    # -------------------------------------------------------------------------
-    
     print(f"Running cv-round {time_cv_idx} for experiment {exp_name}...")
-
-    # Initialization for sampler
+    
+    # -------------------------------------------------------------------------
+    # Define sampler initialization for Stan
+    # -------------------------------------------------------------------------
+    
     init0 = {
         "beta": [0]*ncoef,
         "scale": 0
@@ -248,7 +245,7 @@ for time_cv_idx in cv_start_years[start_idx:end_idx]:
     # Fit model
     # -------------------------------------------------------------------------
     
-    # Data for stan model
+    # data for stan model
     BQR_data = {
         "N":X_train.shape[0], 
         "M":ncell_train,
