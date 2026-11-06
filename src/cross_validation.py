@@ -168,7 +168,7 @@ def prepare_cv(data: pd.DataFrame, iter: int, method: str, **kwargs) -> (pd.Data
         data_veri: data set for verification
     ''' 
 
-    # Registry of Methods
+    # registry of methods
     CV_METHODS = {
         "petal": get_cv_idx_petal,
         "oos": get_cv_idx_oos,

@@ -1,7 +1,7 @@
 '''
 data_preparation.py
 
-Prepares a pd.DataFrame with all necessary information needed for fitting SpatBQR, UnivBQR, PooledBQR and DeFoReSt.
+Prepares a pd.DataFrame with all necessary information needed for fitting SpatBQR, UnivBQR, PooledBQR.
 
 Settings:
 - variable

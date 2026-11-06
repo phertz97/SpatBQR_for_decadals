@@ -1,6 +1,5 @@
 """
-This module contains functions for the data preparation, model training, prediction
-and verification of the Spatial Bayesian Quantile Regression (SBQR).
+This module contains functions for the data preparation, model training and prediction of the Spatial Bayesian Quantile Regression (SBQR).
 """
 
 __author__ = "Philipp Ertz"
@@ -48,7 +47,7 @@ def prepare_pred_matrix(data: pd.DataFrame, **kwargs) -> np.array:
     else:
         Xmat = Xmat_i
     
-    # standardize lon & lat
+    # add spatial predictors
     if "lon" in data.columns:
         lon_vec = (data["lon"].values - np.unique(data["lon"].values).mean())/np.unique(data["lon"].values.std())
         Xmat = np.column_stack((Xmat,lon_vec))
@@ -59,9 +58,6 @@ def prepare_pred_matrix(data: pd.DataFrame, **kwargs) -> np.array:
 
     if "LF" in data.columns:
         Xmat = np.column_stack((Xmat, data["LF"].values))
-
-    # add spatial predictors
-    #Xmat = np.column_stack((Xmat_i, mean_mat, lon_vec, lat_vec, data["LF"].values))
     
     return(Xmat)
 
@@ -172,7 +168,7 @@ def set_priors(ncoef, nfield, ncell):
     beta_prior = np.tile((0,2),(ncoef,1))
     beta_s_prior = np.tile((0,2),(1,1))
 
-    # Covariance parameters
+    # covariance parameters
     sigma_prior = np.tile((5,5),(nfield,1))
     rho_prior = np.tile((200,1),(nfield,1))
     tau2_prior = np.tile((0,1),(nfield,1))

@@ -5,7 +5,7 @@ Author: Philipp Ertz, pertz@uni-bonn.de
 Created: 2026-05-13
 Project: Coming Decade, Ex2Use
 
-Functions for the spatial interpolation of the GRFs.
+Functions for the spatial interpolation of the GRFs in SpatBQR.
 """
 
 import numpy as np
@@ -34,19 +34,19 @@ def haversine_distance(coord1: np.array, coords: np.array, R: float=6371.0) -> n
     distances : np.ndarray of shape (N,)
         great-circle distances in the same units as R.
     """
-    # Convert input to np.array
+    # convert input to np.array
     coord1 = np.asarray(coord1)
     coords = np.asarray(coords)
 
-    # Convert degrees to rad
+    # convert degrees to rad
     lon1, lat1 = np.deg2rad(coord1)
     lon2, lat2 = np.deg2rad(coords[:, 0]), np.deg2rad(coords[:, 1])
 
-    # Deltas
+    # deltas
     dlon = lon2 - lon1
     dlat = lat2 - lat1
 
-    # Haversine-Formula
+    # Haversine-formula
     a = np.sin(dlat / 2.0)**2 + np.cos(lat1) * np.cos(lat2) * np.sin(dlon / 2.0)**2
     c = 2.0 * np.arctan2(np.sqrt(a), np.sqrt(1.0 - a))
 
@@ -131,11 +131,11 @@ def draw_cond_GRF(
     
     '''
     
-    # Input shapes
+    # input shapes
     N = xgiven.shape[0]
     J = xnew.shape[0]
 
-    # Calculate K_given
+    # calculate covariance matrix of training locations
     if dist_given is None:
         dist_given = np.zeros((N,N))
         for i in range(N):
@@ -147,7 +147,7 @@ def draw_cond_GRF(
     K_given = exp_cov(dist_given, sigma, rho)
     K_inv = np.linalg.solve(K_given, np.diag(np.tile(1,N)))
 
-    # Calculate K_new
+    # calculate covariance matrix of interpolated locations
     if dist_new is None:
         dist_new = np.zeros((J,J))
         for i in range(J):
@@ -158,7 +158,7 @@ def draw_cond_GRF(
             match coordinates.")
     K_new = exp_cov(dist_new, sigma, rho)
 
-    # Calculate K_cross
+    # calculate cross covariance
     if dist_cross is None:
         dist_cross = np.zeros((N,J))
         for i in range(J):
@@ -170,15 +170,15 @@ def draw_cond_GRF(
             
     K_cross = exp_cov(dist_cross, sigma, rho)
 
-    # Calculate kriging estimate
+    # kriging estimate
     alpha_vec = np.repeat(alpha,max(N,J))
     theta_new_mean = alpha_vec[:J] + K_cross.T @ K_inv @ (theta - alpha_vec[:N])
 
     if sample==True:
-        # Calculate conditional covariance matrix
+        # conditional covariance matrix
         theta_cov = K_new - K_cross.T@K_inv@K_cross
     
-        # Sample new representations
+        # sample new representations
         theta_new = scp.stats.multivariate_normal.rvs(theta_new_mean, theta_cov)
         return(theta_new)
     else: 
@@ -240,7 +240,7 @@ def draw_cond_GRF_it(
     
     '''
         
-    # Input shapes
+    # input shapes
     N = xgiven.shape[0]
     J = xnew.shape[0]
 
@@ -357,7 +357,7 @@ def krig_parameter(
     out_df : pd.DataFrame 
         fit-like data frame, but the fit parameters are replaced by the interpolated parameters
     '''
-    # Check input
+    # check input
     Npar = len(par_name)
     Ndraw = fit.shape[0]
     Ntrain = coords.shape[0]
@@ -369,10 +369,10 @@ def krig_parameter(
         if fit.filter(like=par_name[0]).shape[1]!=Ntrain:
             raise ValueError("Shape of training coordinates does not match fit.")
 
-    # Create output data-frame
+    # create output data-frame
     out_df = fit.copy()
     
-    # Calculate distance matrices
+    # calculate distance matrices
     dist_given = np.zeros((Ntrain,Ntrain))
     for i in range(Ntrain):
         dist_given[:,i] = haversine_distance(coords[i],coords)
@@ -385,7 +385,7 @@ def krig_parameter(
     for j in range(Nveri):
         dist_cross[:,j] = haversine_distance(coords_new[j],coords)
 
-    # Perform parameter interpolation
+    # perform parameter interpolation
     for p in tqdm(range(Npar)):
         
         # drop fit representations

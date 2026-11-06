@@ -17,7 +17,7 @@ __all__ = [
     "write_output",
     "create_parameter_file",
     "write_parameter_set"
-    ]
+]
 
 __version__ = "2.0.0"
 
@@ -41,20 +41,20 @@ def read_data(filename_fc, filename_obs):
     ds_obs = xr.open_dataset(filename_obs)
     ds_fc = xr.open_dataset(filename_fc)
     
-    # Select Lon-Lat Box from observations
+    # select Lon-Lat Box from observations
     lonmin = ds_fc.lon.min()
     lonmax = ds_fc.lon.max()
     latmin = ds_fc.lat.min()
     latmax = ds_fc.lat.max() + 0.00001 # correction necessary for selecting the whole slice
     
-    # Shift longitude coordinate of global files, in case the prediciton longitude is defined on [-180,180] instead of [0,360]
+    # shift longitude to [-180,180] instead of [0,360]
     if lonmin<0 or lonmax<0:
         ds_obs = shift_lon(ds_obs)
     
-    # Select box in global files
+    # select box in global files
     ds_obs = ds_obs.sel(lon=slice(lonmin,lonmax), lat=slice(latmin,latmax))
 
-    # Check dimensions
+    # check dimensions
     if ds_obs.lon.shape != ds_fc.lon.shape:
         raise ValueError("Longitude vectors of prediction and observation files do not match. Please verify input.")
     if ds_obs.lat.shape != ds_fc.lat.shape:
@@ -63,20 +63,20 @@ def read_data(filename_fc, filename_obs):
     return((ds_fc,ds_obs))
 
 def crop_ds(ds, ds_crop):
-    # Retrieve lon-lat box from mask file
+    # retrieve lon-lat box from mask file
     lonmin = ds_crop.lon.min()
     lonmax = ds_crop.lon.max()
     latmin = ds_crop.lat.min()
     latmax = ds_crop.lat.max() + 0.00001 # correction necessary for selecting the whole slice
     
-    # Shift longitude coordinate of global files
+    # shift longitude coordinate of global files
     if lonmin<0 or lonmax<0:
         ds_out = shift_lon(ds)
     
-    # Select box in global files
+    # select box in global files
     ds_out = ds_out.sel(lon=slice(lonmin,lonmax), lat=slice(latmin,latmax))
     
-    # Check dimensions    
+    # check dimensions    
     if ds_out.lon.shape != ds_crop.lon.shape:
         raise ValueError("Longitude vectors do not match. Please verify input.")
     
@@ -305,7 +305,7 @@ def init_output_ds(
         'history': 'Created ' + xr.coding.times.format_timestamp(pd.Timestamp.now()),
     })
     
-    # sclimatology forecast
+    # climatology forecast
     ds_clim[varname].attrs["units"] = ds_pred[variable].attrs["units"]
     ds_clim[varname].attrs["long_name"] = f"{int(q_level*100)}th percentile of {long_name_orig}"
     ds_clim.attrs.update({
@@ -451,12 +451,12 @@ def create_parameter_file(
 
     ds = nc.Dataset(output_file, "w")
 
-    # Dimensions
+    # dimensions
     ds.createDimension("lat", len(reference_ds.variables["lat"]))
     ds.createDimension("lon", len(reference_ds.variables["lon"]))
     ds.createDimension("cv", len(cv_start_years))
 
-    # Coordinates
+    # coordinates
     lat = ds.createVariable("lat", "f4", ("lat",))
     lon = ds.createVariable("lon", "f4", ("lon",))
     cv = ds.createVariable("cv", "i4", ("cv",))
@@ -470,7 +470,7 @@ def create_parameter_file(
 
     cv.long_name = "Cross-validation start year"
 
-    # Coefficients
+    # coefficients
     for i in range(n_parameters):
         var = ds.createVariable(
             f"coef_{i+1:02d}",

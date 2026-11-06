@@ -34,7 +34,7 @@ def get_absolute_time(ds, init_coord='start_year', time_coord='time', month=7):
     Disclaimer:
       - currently not available for February
     """
-    # Parameters
+    # parameters
     inits = ds[init_coord].values
     time_rel = ds[time_coord].values
 
@@ -45,11 +45,11 @@ def get_absolute_time(ds, init_coord='start_year', time_coord='time', month=7):
     elapsed = np.empty((len(inits), len(time_rel)), dtype=np.int32)
 
     for i, init_year in enumerate(inits):
-        # Reference date: 1. November of init year
+        # reference date: 1. November of init year
         ref = pd.Timestamp(f"{int(init_year)}-11-01")
 
         for j, t in enumerate(time_rel):
-            # Calculate year and day-in-July following continuous July days count
+            # calculate year and day-in-July following continuous July days count
             year_offset = (int(t)) // MONTH_DAYS
             day_in_month = ((int(t)) % MONTH_DAYS) + 1
 
@@ -57,7 +57,7 @@ def get_absolute_time(ds, init_coord='start_year', time_coord='time', month=7):
             abs_times[i, j] = np.datetime64(date)
             elapsed[i, j] = (date - ref).days  # 0-based: 0 = 1.Juli init
 
-    # Assign coords in dataset
+    # assign coords in dataset
     ds = ds.copy()
     ds = ds.assign_coords(
         time_absolute=( (init_coord, time_coord), abs_times ),
@@ -84,7 +84,7 @@ def shift_lon(ds: xr.Dataset, lon_name: str="lon") -> xr.Dataset:
     lon = ds[lon_name]
     lon_attrs = lon.attrs.copy()
 
-    # Calculate new longitude
+    # calculate new longitude
     new_lon = ((lon + 180) % 360) - 180
     new_lon.attrs = lon_attrs  # use old attributes
 

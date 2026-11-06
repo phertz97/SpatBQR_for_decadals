@@ -93,7 +93,6 @@ def prepare_pred_matrix(data, **kwargs):
                 Xmat_i, 
                 pols_long[:,pol]
             ))
-        
 
     Xmat = Xmat_i.copy()
     
@@ -206,9 +205,12 @@ def fit_model(model,data,verbose=False,**kwargs):
 # Functions for prediction
 # -----------------------------------------------------------------------------
 
-def predict_model(fit, # pd.DataFrame, containing only the posterior samples in order, regression coefficients named "beta.{index}", scale named "sigma"
+def predict_model(fit, # pd.DataFrame of posterior samples in order, regression coefficients "beta.{i}" and scale "sigma"
                   new_data, # np.ndarray, each column for 1 covariate #
                   **kwargs):
+    """
+    Generate quantile point forecasts. Prediction method: posterior predictive mean.
+    """
     
     # use posterior predictive samples with offset
     posterior_samples = np.zeros((fit.shape[0],new_data.shape[0]))   
@@ -290,8 +292,8 @@ def fit_cv_iteration(cv_idx,
     fit_data_veri = prepare_fit_data(data_veri, **model_config)
 
     #~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    # Train model and save fit results
-    # Write to JSON-file
+    # train model and save fit results
+    # write to JSON-file
     with open(f"tmp/fit_data_{cv_idx}.json", "w") as f:
         json.dump(fit_data_train, f, indent=2)
     fit = fit_model(model,  f"tmp/fit_data_{cv_idx}.json", **stan_config)
