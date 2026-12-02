@@ -1,0 +1,25 @@
+# installs all required dependencies for SBQR_fitting_cv_folds.py
+name: spatbqr_env
+channels:
+    - conda-forge
+dependencies:
+    - python=3.10
+    - pystan
+    - numpy
+    - pandas
+    - scipy
+    - xarray
+    - tqdm
+    - matplotlib
+    - cmdstanpy
+    - r-essentials
+    - r-base=4.3
+    - r-ncdf4
+    - r-abind
+    - r-verification
+    - r-isotone
+    - r-foreach
+    - r-doParallel
+    - r-crch
+    - r-stringr
+    - cdo
