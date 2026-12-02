@@ -1,4 +1,4 @@
-# installs all required dependencies for SBQR_fitting_cv_folds.py
+# installs all required dependencies SpatBQR, UnivBQR, Pooled BQR and NGR-dist
 name: spatbqr_env
 channels:
     - conda-forge
@@ -16,7 +16,6 @@ dependencies:
     - r-base=4.3
     - r-ncdf4
     - r-abind
-    - r-verification
     - r-isotone
     - r-foreach
     - r-doParallel

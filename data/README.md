@@ -18,4 +18,4 @@
 ```cdo -remapcon,grid_MPI_ESM.txt tasmax_day_reanalysis_era5_19600101-20201231_july.nc tasmax_day_reanalysis_era5_19600101-20201231_july_regridded_t63.nc```
 
 ## Preprocessing of MPI-ESM-1.2-LR
-see script.
+see script `scripts/Data_preparation_hindcasts_tasmax_daily.py`
