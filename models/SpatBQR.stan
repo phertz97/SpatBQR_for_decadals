@@ -37,11 +37,11 @@ functions {
         return R * c; // distance on sphere
     }
     // exponential covariance function
-    real exp_cov(real h, real sigma, real rho) {
+    real exp_cov(real h, real sigma, real l) {
         if (h == 0)
             return square(sigma);  // Variance
         
-        return square(sigma) * exp(-h / rho);
+        return square(sigma) * exp(-h / l);
     }
 }
 data {
@@ -83,11 +83,11 @@ parameters {
 
     // Covariance structure of (currently 2) GRFs
     vector<lower=1e-6>[1] sigma; // process standard deviation
-    vector<lower=1e-6>[1] rho; // length scale
-    vector<lower=0>[1] tau2; // nugget
+    vector<lower=1e-6>[1] l; // length scale
+    vector<lower=0>[1] eta2; // nugget
 
     // GRF representations
-    vector[M] a2_field; // GRF representations (0 mean)
+    vector[M] a_field; // GRF representations (0 mean)
 }
 model {
     // prior regression coefficients
@@ -99,8 +99,8 @@ model {
 
     // priors for process parameters
     target += gamma_lpdf(sigma | rep_vector(5,1), rep_vector(5,1));
-    target += gamma_lpdf(rho | rep_vector(200,1), rep_vector(1,1));
-    target += normal_lpdf(tau2 | rep_vector(0,1), rep_vector(1,1)); // half normal
+    target += gamma_lpdf(l | rep_vector(200,1), rep_vector(1,1));
+    target += normal_lpdf(eta2 | rep_vector(0,1), rep_vector(1,1)); // half normal
 
     // calculate covariance matrices
     matrix[M, M] K_a2;
@@ -108,15 +108,15 @@ model {
     for (i in 1:M) {
         for (j in i:M) {
 
-            real c_a2= exp_cov(D[i, j], sigma[1], rho[1]);
+            real c_a2= exp_cov(D[i, j], sigma[1], l[1]);
             K_a2[i, j] = c_a2;
             K_a2[j, i] = c_a2;  // symmetric
     }
-        K_a2[i, i] = K_a2[i, i] + square(tau2[1]); // noise term on diagonal
+        K_a2[i, i] = K_a2[i, i] + square(eta2[1]); // noise term on diagonal
     }
 
     // sample from 0-mean GRFs for covariance structure
-    target += multi_normal_lpdf(a2_field | rep_vector(0, M), K_a2);
+    target += multi_normal_lpdf(a_field | rep_vector(0, M), K_a2);
 
     // construct parameter vectors for ALD
     vector[N] ALD_locs = X*beta;
@@ -124,7 +124,7 @@ model {
 
     // apply GRF corrections
     for (j in 1:N){
-        ALD_locs[j] = ALD_locs[j] + a2_field[gridcell[j]] * X[j,2];
+        ALD_locs[j] = ALD_locs[j] + a_field[gridcell[j]] * X[j,2];
     }
 
     // vectorized sampling
