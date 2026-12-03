@@ -144,7 +144,7 @@ for cv_idx in cv_start_years:
     df_interpolated = krig_parameter(
         fit,
         [
-            "a2_field"
+            "a_field"
         ],
         coords, 
         coords_veri,
