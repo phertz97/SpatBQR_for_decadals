@@ -243,9 +243,9 @@ for time_cv_idx in cv_start_years[start_idx:end_idx]:
     init0 = {
         "beta": [0]*ncoef,
         "sigma": [1]*nfield,
-        "rho": [200]*nfield,
-        "tau2": [0.5]*nfield,
-        "a2_field":[0]*ncell_train,
+        "l": [200]*nfield,
+        "eta2": [0.5]*nfield,
+        "a_field":[0]*ncell_train,
         "scale": 0
     }
 
