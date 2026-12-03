@@ -53,9 +53,9 @@ def haversine_distance(coord1: np.array, coords: np.array, R: float=6371.0) -> n
     return R * c
 
 
-def exp_cov(d: np.array, sigma: float, rho: float) -> np.ndarray:
+def exp_cov(d: np.array, sigma: float, : float) -> np.ndarray:
     '''
-    Calculates the exponential covariance Kernel for distances d, process variance sigma and range rho.
+    Calculates the exponential covariance Kernel for distances d, process variance sigma and range l.
 
     Parameters
     ----------
@@ -63,7 +63,7 @@ def exp_cov(d: np.array, sigma: float, rho: float) -> np.ndarray:
         distances
     sigma : float
         process variance
-    rho : float
+    l : float
         decay/range parameter, correlation length in the same unit as d
 
     Returns
@@ -73,7 +73,7 @@ def exp_cov(d: np.array, sigma: float, rho: float) -> np.ndarray:
     
     '''
     
-    cov = sigma**2 * np.exp( - d / rho )
+    cov = sigma**2 * np.exp( - d / l )
     
     return(cov)
 
@@ -84,7 +84,7 @@ def draw_cond_GRF(
         xnew: np.array, 
         alpha: float=0, 
         sigma: float=1, 
-        rho: float=100, 
+        l: float=100, 
         *,
         dist_given: np.array=None,
         dist_new: np.array=None,
@@ -93,7 +93,7 @@ def draw_cond_GRF(
     ):
     '''
     Draws one conditional representation of a Gaussian Random Field (GRF)     
-    with mean alpha, sill sigma and range rho at the coordinates xnew, 
+    with mean alpha, sill sigma and range l at the coordinates xnew, 
     given the observations theta at coordinates xgiven.
 
     Parameters
@@ -108,8 +108,8 @@ def draw_cond_GRF(
         process mean, default alpha=0
     sigma : float
         process variance, default sigma=1
-    rho : flaot
-        process range (in km), default rho=100 km
+    l : flaot
+        process range (in km), default l=100 km
     dist_given : np.array od shape (N,N)
         distance matrix in km for given locations
         may be provided to speed up computation
@@ -144,7 +144,7 @@ def draw_cond_GRF(
         if dist_given.shape != (N,N):
             raise ValueError("Shape of procided dist_given does not \
             match coordinates.")
-    K_given = exp_cov(dist_given, sigma, rho)
+    K_given = exp_cov(dist_given, sigma, l)
     K_inv = np.linalg.solve(K_given, np.diag(np.tile(1,N)))
 
     # calculate covariance matrix of interpolated locations
@@ -156,7 +156,7 @@ def draw_cond_GRF(
         if dist_new.shape != (J,J):
             raise ValueError("Shape of providec dist_new does not \
             match coordinates.")
-    K_new = exp_cov(dist_new, sigma, rho)
+    K_new = exp_cov(dist_new, sigma, l)
 
     # calculate cross covariance
     if dist_cross is None:
@@ -168,7 +168,7 @@ def draw_cond_GRF(
             raise ValueError("Shape of provided dist_cross does not \
             match coordinates.")
             
-    K_cross = exp_cov(dist_cross, sigma, rho)
+    K_cross = exp_cov(dist_cross, sigma, l)
 
     # kriging estimate
     alpha_vec = np.repeat(alpha,max(N,J))
@@ -191,7 +191,7 @@ def draw_cond_GRF_it(
         xnew: np.array, 
         alpha: float=0, 
         sigma: float=1, 
-        rho: float=100, 
+        l: float=100, 
         *,
         dist_given: np.array=None,
         dist_new: np.array=None,
@@ -201,7 +201,7 @@ def draw_cond_GRF_it(
     ):
     '''
     Draws iteratively conditional representations of one Gaussian Random Field (GRF)     
-    with mean alpha, sill sigma and range rho at the coordinates xnew, 
+    with mean alpha, sill sigma and range l at the coordinates xnew, 
     given the observations theta at coordinates xgiven. The process goes as described 
     in Ertz & Friederichs (2025), but instead of lon-lat boxes, it uses random subsets.
 
@@ -217,8 +217,8 @@ def draw_cond_GRF_it(
         process mean, default alpha=0
     sigma : float
         process variance, default sigma=1
-    rho : flaot
-        process range (in km), default rho=100 km
+    l : flaot
+        process range (in km), default l=100 km
     dist_given : np.array od shape (N,N)
         distance matrix in km for given locations
         may be provided to speed up computation
@@ -313,7 +313,7 @@ def draw_cond_GRF_it(
             xnew = xnew_batch,
             alpha = alpha,
             sigma = sigma,
-            rho = rho,
+            l = l,
             dist_given = dist_given,
             dist_new = dist_new,
             dist_cross = dist_cross,
@@ -410,7 +410,7 @@ def krig_parameter(
             theta = par_fit.iloc[idraw,:].values
             alpha = 0
             sigma = fit.filter(like="sigma").values[idraw,p]
-            rho = fit.filter(like="rho").values[idraw,p]
+            l = fit.filter(like="l.").values[idraw,p]
 
             if Nveri>=150:
                 # use iterative sampling
@@ -420,7 +420,7 @@ def krig_parameter(
                     xnew=coords_new,
                     alpha=alpha,
                     sigma=sigma,
-                    rho=rho,
+                    l=l,
                     dist_given=dist_given,
                     dist_new=dist_new,
                     dist_cross=dist_cross,
@@ -434,7 +434,7 @@ def krig_parameter(
                     xnew=coords_new,
                     alpha=alpha,
                     sigma=sigma,
-                    rho=rho,
+                    l=l,
                     dist_given=dist_given,
                     dist_new=dist_new,
                     dist_cross=dist_cross,
