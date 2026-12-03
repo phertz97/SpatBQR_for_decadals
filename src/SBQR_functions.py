@@ -116,7 +116,7 @@ def predict_model(
     if version=="nonspatial":
         field_size = Nloc
     else:
-        field_size = len(fit.filter(like="a2_field").columns)
+        field_size = len(fit.filter(like="a_field").columns)
         if field_size != Nloc:
             raise ValueError(f"Dimension mismatch: Found {Nloc} grid cells in data, but {field_size} grid cells in fit.")
 
@@ -141,20 +141,20 @@ def predict_model(
 
         # predict GRF additions
         if version=="v2":
-            a2_field_k = fit.filter(like="a2_field").loc[k,:].values
-            group = pd.Index(range(1,len(a2_field_k)+1))
-            a2_field_k = pd.Series(a2_field_k, index=group)
-            a2_field_long = loc_idx.map(a2_field_k)
+            a_field_k = fit.filter(like="a_field").loc[k,:].values
+            group = pd.Index(range(1,len(a_field_k)+1))
+            a_field_k = pd.Series(a_field_k, index=group)
+            a_field_long = loc_idx.map(a_field_k)
 
-            posterior_samples[k,:] += a2_field_long * newdata[:,8]
+            posterior_samples[k,:] += a_field_long * newdata[:,8]
 
         if version=="v2.1" or version=="GRF_only":
-            a2_field_k = fit.filter(like="a2_field").loc[k,:].values
-            group = pd.Index(range(1,len(a2_field_k)+1))
-            a2_field_k = pd.Series(a2_field_k, index=group)
-            a2_field_long = loc_idx.map(a2_field_k)
+            a_field_k = fit.filter(like="a_field").loc[k,:].values
+            group = pd.Index(range(1,len(a_field_k)+1))
+            a_field_k = pd.Series(a_field_k, index=group)
+            a_field_long = loc_idx.map(a_field_k)
 
-            posterior_samples[k,:] += a2_field_long * newdata[:,1]
+            posterior_samples[k,:] += a_field_long * newdata[:,1]
     
     predictions = posterior_samples.mean(axis=0)
 
@@ -170,30 +170,30 @@ def set_priors(ncoef, nfield, ncell):
 
     # covariance parameters
     sigma_prior = np.tile((5,5),(nfield,1))
-    rho_prior = np.tile((200,1),(nfield,1))
-    tau2_prior = np.tile((0,1),(nfield,1))
+    l_prior = np.tile((200,1),(nfield,1))
+    eta2_prior = np.tile((0,1),(nfield,1))
 
     # GRF representations: mean
     a1_field_mean = np.repeat(0,ncell)
-    a2_field_mean = np.repeat(0,ncell)
+    a_field_mean = np.repeat(0,ncell)
 
     # GRF representations, std.
     a1_field_std = np.repeat(2,ncell)
-    a2_field_std = np.repeat(2,ncell)
+    a_field_std = np.repeat(2,ncell)
         
     # priors for GRF representation in double sampling (if update-stan-file is used)
     GRF_std_min = [sigma_prior[ifield,0].copy()/sigma_prior[ifield,1].copy() for ifield in range(nfield)] 
     a1_field_std = np.repeat(GRF_std_min[0], ncell)
-    a2_field_std = np.repeat(GRF_std_min[-1], ncell)
+    a_field_std = np.repeat(GRF_std_min[-1], ncell)
 
     prior_dict = {
         # priors
         "beta_prior":beta_prior.tolist(),
         "sigma_prior": sigma_prior.tolist(),
-        "rho_prior": rho_prior.tolist(),
-        "tau2_prior": tau2_prior.tolist(),
-        "a2_field_mean": a2_field_mean.copy().tolist(),
-        "a2_field_std": a2_field_std.copy().tolist(),
+        "l_prior": l_prior.tolist(),
+        "eta2_prior": eta2_prior.tolist(),
+        "a_field_mean": a_field_mean.copy().tolist(),
+        "a_field_std": a_field_std.copy().tolist(),
         "scale_prior": beta_s_prior.flatten(),
     }
 
@@ -320,7 +320,7 @@ def predict_model_component(
         #pass
         raise ValueError(f"Dimension mismatch. There are {Ncoef} estimated coefficients but newdata contains {newdata.shape[1]} columns.")
 
-    field_size = len(fit.filter(like="a2_field").columns)
+    field_size = len(fit.filter(like="a_field").columns)
     if field_size != Nloc:
         raise ValueError(f"Dimension mismatch: Found {Nloc} grid cells in data, but {field_size} grid cells in fit.")
 
@@ -337,11 +337,11 @@ def predict_model_component(
     # loop over posterior draws
     for k in range(nmax):
         
-        # broadcast a2_field
-        a2_field_k = fit.filter(like="a2_field").loc[k,:].values
-        group = pd.Index(range(1,len(a2_field_k)+1))
-        a2_field_k = pd.Series(a2_field_k, index=group)
-        a2_field_long = loc_idx.map(a2_field_k)
+        # broadcast a_field
+        a_field_k = fit.filter(like="a_field").loc[k,:].values
+        group = pd.Index(range(1,len(a_field_k)+1))
+        a_field_k = pd.Series(a_field_k, index=group)
+        a_field_long = loc_idx.map(a_field_k)
         
         # predict
         mu_k = fit.filter(like="beta.").loc[k,:].values
@@ -361,7 +361,7 @@ def predict_model_component(
             posterior_samples[k,:] += (mu_k[2*n_ucond:]*newdata[:,2*n_ucond:]).sum(axis=1)
             
         elif component=="GRF":
-            posterior_samples[k,:] += a2_field_long * newdata[:,1]
+            posterior_samples[k,:] += a_field_long * newdata[:,1]
 
         elif component=="qmodel":
             posterior_samples[k,:]  += (mu_k[:]*newdata[:,:]).sum(axis=1)
@@ -369,7 +369,7 @@ def predict_model_component(
         elif component=="statistical":
             posterior_samples[k,:] += (mu_k[:n_ucond]*newdata[:,:n_ucond]).sum(axis=1) # unconditional
             posterior_samples[k,:] += (mu_k[n_ucond:(2*n_ucond)]*newdata[:,n_ucond:(2*n_ucond)]).sum(axis=1) # spatial
-            posterior_samples[k,:] += a2_field_long * newdata[:,1] # GRFs
+            posterior_samples[k,:] += a_field_long * newdata[:,1] # GRFs
             
         else:
             raise ValueError("Model component not available.")
